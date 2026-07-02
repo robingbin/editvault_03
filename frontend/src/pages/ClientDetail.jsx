@@ -4,7 +4,7 @@ import { ArrowLeft, Phone, Mail, IndianRupee, Plus, Play, Pencil, Trash2, Video,
 import StatusBadge from '../components/StatusBadge';
 import MonthYearFilter from '../components/MonthYearFilter';
 import CorrectionNotesDialog from '../components/CorrectionNotesDialog';
-import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo, apiUpdateClient } from '../lib/store';
+import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo, apiUpdateClient, apiUpsertBill, apiUpdateBill, apiDeleteBill } from '../lib/store';
 import { uploadFile, absoluteUrl, downloadUrl } from '../lib/api';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/dialog';
@@ -474,10 +474,11 @@ function BillingTab({ client, videos, expenses, bills, refresh, filter }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const autoSum = useMemo(() => {
-    const fromVideos = videos.filter((v) => v.client_status === 'Approved' && v.client_locked).reduce((a, v) => a + Number(v.amount || 0), 0);
-    const fromExp    = expenses.reduce((a, e) => a + Number(e.amount || 0), 0);
-    return fromVideos + fromExp;
-  }, [videos, expenses]);
+    // Approved (or Posted, which is a later stage of Approved) videos are billable.
+    return videos
+      .filter((v) => ['Approved', 'Posted'].includes(v.client_status))
+      .reduce((a, v) => a + Number(v.amount || 0), 0);
+  }, [videos]);
 
   const [form, setForm] = useState({ subtotal: autoSum, discount: 0, tax: 0 });
   React.useEffect(() => { setForm((f) => ({ ...f, subtotal: autoSum })); }, [autoSum]);
@@ -486,31 +487,44 @@ function BillingTab({ client, videos, expenses, bills, refresh, filter }) {
   const [year, month] = [filter.year, filter.month === 0 ? new Date().getMonth() + 1 : filter.month];
   const existing = bills.find((b) => b.year === year && b.month === month);
 
-  const generate = () => {
-    if (existing) {
-      existing.subtotal = Number(form.subtotal) || 0;
-      existing.discount = Number(form.discount) || 0;
-      existing.tax = Number(form.tax) || 0;
-      existing.total_amount = grand;
-      existing.generated_at = new Date().toISOString().slice(0,10);
-      toast.success('Bill updated');
-    } else {
-      ALL_BILLS.push({
-        id: uid('b'), client_id: client.id, year, month,
-        invoice_no: nextInvoiceNo(),
-        subtotal: Number(form.subtotal) || 0,
-        discount: Number(form.discount) || 0,
-        tax: Number(form.tax) || 0,
-        total_amount: grand,
-        status: 'Pending',
-        generated_at: new Date().toISOString().slice(0,10),
-      });
-      toast.success('Bill generated');
+  const generate = async () => {
+    try {
+      if (existing) {
+        await apiUpdateBill(existing.id, {
+          subtotal: Number(form.subtotal) || 0,
+          discount: Number(form.discount) || 0,
+          tax: Number(form.tax) || 0,
+          total_amount: grand,
+        });
+        toast.success('Bill updated');
+      } else {
+        await apiUpsertBill({
+          client_id: client.id,
+          year, month,
+          subtotal: Number(form.subtotal) || 0,
+          discount: Number(form.discount) || 0,
+          tax: Number(form.tax) || 0,
+          total_amount: grand,
+          status: 'Pending',
+        });
+        toast.success('Bill generated');
+      }
+      setOpen(false); refresh && refresh();
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Save failed');
     }
-    setOpen(false); refresh();
   };
 
-  const markPaid = (b) => { b.status = b.status === 'Paid' ? 'Pending' : 'Paid'; refresh(); toast.success(`Marked ${b.status}`); };
+  const markPaid = async (b) => {
+    const next = b.status === 'Paid' ? 'Pending' : 'Paid';
+    try {
+      await apiUpdateBill(b.id, { status: next });
+      refresh && refresh();
+      toast.success(`Marked ${next}`);
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Update failed');
+    }
+  };
   const openInvoice = (b) => navigate(`/invoice/${b.id}`);
 
   return (

@@ -43,6 +43,14 @@ Create a pixel-perfect replica of the EditVault web app (a Video Editing Workflo
 - `activity`: `{who, what, target, note, at}`
 
 ## Changelog
+- **2026-07-02 (later)** — Finance flow rework:
+  - **Billing eligibility**: A video becomes "earned" the moment its `client_status === 'Approved'` (or `Posted`).
+  - **Auto-fill invoice subtotal**: BillingTab now proposes the sum of Approved+Posted video amounts for the month as the invoice subtotal (still editable).
+  - **Bill CRUD via API**: `generate` / `markPaid` in `ClientDetail.BillingTab` now call `apiUpsertBill` / `apiUpdateBill` (previously mutated locally).
+  - **Dashboard KPIs**: replaced the old 5-card row with a 3-card workflow row (Pending Work / Awaiting Client / Active Clients) + a 4-card money row (Earned This Month / Billed This Month / Paid This Month / Revenue YTD).
+  - **Client Portal header**: `MiniStat`s now show *Billed / Paid / Outstanding* for the selected month sourced from `bills` (not from the `expenses` collection).
+  - **Deletion behaviour** (unchanged, matches user expectation): deleting a video removes it from Earned; deleting a bill removes it from Billed/Paid/Outstanding. Bills containing a deleted video are NOT auto-recomputed — regenerate the bill.
+
 - **2026-07-02** — Handoff bug-fix pass:
   - Fixed Client Portal blank screen (ClientHome.jsx referenced undefined `videos/expenses/bills`).
   - Rewired all local-mutation flows to use API helpers: `AccountSettings.MyCredentials`, `AdminsTab`, `PromoteClient`, `CompanyTab`, `ClientLogosTab`, and `ClientDetail.AccessTab`.

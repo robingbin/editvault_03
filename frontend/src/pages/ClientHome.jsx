@@ -62,7 +62,13 @@ export default function ClientHome() {
   const expensesList = useMemo(() => expenses.filter((e) => inMonth(e.year, e.month)), [filter, tick, inMonth]);
   const billsList    = useMemo(() => bills.filter((b) => inMonth(b.year, b.month)),    [filter, tick, inMonth]);
 
-  const totals = expensesList.reduce((a, e) => { a.total += Number(e.amount || 0); if (e.status === 'Paid') a.paid += Number(e.amount || 0); else a.due += Number(e.amount || 0); return a; }, { total: 0, paid: 0, due: 0 });
+  const totals = useMemo(() => {
+    const billed = billsList.reduce((a, b) => a + Number(b.total_amount || 0), 0);
+    const paid   = billsList.filter((b) => b.status === 'Paid').reduce((a, b) => a + Number(b.total_amount || 0), 0);
+    return { billed, paid, due: Math.max(0, billed - paid) };
+  }, [billsList]);
+
+  const expenseTotals = expensesList.reduce((a, e) => { a.total += Number(e.amount || 0); if (e.status === 'Paid') a.paid += Number(e.amount || 0); else a.due += Number(e.amount || 0); return a; }, { total: 0, paid: 0, due: 0 });
 
   const setStatus = async (v, s) => {
     const patch = { client_status: s };
@@ -96,7 +102,7 @@ export default function ClientHome() {
             </div>
           </div>
           <div className="grid grid-cols-3 gap-3">
-            <MiniStat label="Total Billed"  value={`₹${totals.total.toLocaleString()}`} />
+            <MiniStat label="Billed"        value={`₹${totals.billed.toLocaleString()}`} />
             <MiniStat label="Paid"          value={`₹${totals.paid.toLocaleString()}`} tone="green" />
             <MiniStat label="Outstanding"   value={`₹${totals.due.toLocaleString()}`} tone="amber" />
           </div>
@@ -124,7 +130,7 @@ export default function ClientHome() {
 
       {tab === 'review' && <ReviewGrid items={review} onStatus={setStatus} refresh={refresh} />}
       {tab === 'approved' && <ApprovedTable items={approved} refresh={refresh} isAdmin={false} />}
-      {tab === 'expenses' && <ExpensesTable expenses={expensesList} totals={totals} />}
+      {tab === 'expenses' && <ExpensesTable expenses={expensesList} totals={expenseTotals} />}
       {tab === 'invoices' && <InvoicesTable bills={billsList} />}
     </div>
   );

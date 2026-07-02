@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, ListChecks, Clock3, Users2, IndianRupee, AlertTriangle, X } from 'lucide-react';
+import { ArrowRight, ListChecks, Clock3, Users2, IndianRupee } from 'lucide-react';
 import StatusBadge from '../components/StatusBadge';
 import { clients, videos as ALL_VIDEOS, bills as ALL_BILLS, MONTH_LABEL, getClientById } from '../lib/store';
 
@@ -84,12 +84,21 @@ export default function Dashboard() {
 
   const awaiting = monthVideos.filter((v) => v.editor_status === 'Sent To Client' && !['Approved','Correction','Rejected','Posted'].includes(v.client_status)).length;
   const activeClientsCount = clients.filter((c) => c.active).length;
-  const billing = monthVideos.filter((v) => v.client_status === 'Approved' && v.client_locked).reduce((a, v) => a + Number(v.amount || 0), 0);
-  const pendingPayTotal = monthPayments.filter((p) => p.status === 'Pending').reduce((a, p) => a + Number(p.total_amount || 0), 0);
+
+  // ── Money ─────────────────────────────────────────────────────────────
+  // Earned this month = sum of Approved (or Posted) video amounts for the month.
+  const earnedThisMonth = monthVideos
+    .filter((v) => ['Approved', 'Posted'].includes(v.client_status))
+    .reduce((a, v) => a + Number(v.amount || 0), 0);
 
   const totalBilling = monthPayments.reduce((a, p) => a + Number(p.total_amount || 0), 0);
-  const received = monthPayments.filter((p) => p.status === 'Paid').reduce((a, p) => a + Number(p.total_amount || 0), 0);
+  const received     = monthPayments.filter((p) => p.status === 'Paid').reduce((a, p) => a + Number(p.total_amount || 0), 0);
   const pendingTotal = totalBilling - received;
+
+  // YTD revenue = paid bills in the current year.
+  const ytdRevenue = ALL_BILLS
+    .filter((p) => p.year === year && p.status === 'Paid')
+    .reduce((a, p) => a + Number(p.total_amount || 0), 0);
 
   return (
     <div className="space-y-6 max-w-[1400px]">
@@ -114,13 +123,19 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Stat cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <StatCard label="Pending Work"       value={pending.length}                                       icon={ListChecks} tone="teal" />
-        <StatCard label="Awaiting Client"    value={awaiting}                                             icon={Clock3}     tone="amber" />
-        <StatCard label="Active Clients"     value={activeClientsCount}                                   icon={Users2}     tone="purple" />
-        <StatCard label="This Month Billing" value={`₹${billing.toLocaleString()}`}                        icon={IndianRupee} tone="green" />
-        <StatCard label="Pending Payment"    value={`₹${pendingPayTotal.toLocaleString()}`}                icon={AlertTriangle} tone="red" />
+      {/* Workflow stat row */}
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+        <StatCard label="Pending Work"       value={pending.length}       icon={ListChecks} tone="teal" />
+        <StatCard label="Awaiting Client"    value={awaiting}             icon={Clock3}     tone="amber" />
+        <StatCard label="Active Clients"     value={activeClientsCount}   icon={Users2}     tone="purple" />
+      </div>
+
+      {/* Money stat row — Earned / Billed / Paid / YTD */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard label="Earned This Month"   value={`₹${earnedThisMonth.toLocaleString()}`} icon={IndianRupee}   tone="teal" />
+        <StatCard label="Billed This Month"   value={`₹${totalBilling.toLocaleString()}`}    icon={IndianRupee}   tone="purple" />
+        <StatCard label="Paid This Month"     value={`₹${received.toLocaleString()}`}        icon={IndianRupee}   tone="green" />
+        <StatCard label="Revenue YTD"         value={`₹${ytdRevenue.toLocaleString()}`}      icon={IndianRupee}   tone="amber" />
       </div>
 
       <VideoTable title="Pending Work" subtitle="Videos not yet completed by the editor" videos={pending} />
