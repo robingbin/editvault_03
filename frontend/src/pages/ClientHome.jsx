@@ -68,7 +68,18 @@ export default function ClientHome() {
     return { billed, paid, due: Math.max(0, billed - paid) };
   }, [billsList]);
 
-  const expenseTotals = expensesList.reduce((a, e) => { a.total += Number(e.amount || 0); if (e.status === 'Paid') a.paid += Number(e.amount || 0); else a.due += Number(e.amount || 0); return a; }, { total: 0, paid: 0, due: 0 });
+  // Billable items = Approved + Posted videos for the month. This is what the
+  // client sees under the "Expenses" tab — the itemised, auto-generated bill list.
+  const billableItems = useMemo(() => approved.map((v) => ({
+    id: v.id,
+    file_name: v.file_name || `${v.name.replace(/\s+/g, '_')}_${(v.version || 'v1').toLowerCase()}`,
+    category: v.category,
+    duration: v.duration,
+    version: v.version,
+    amount: Number(v.amount || 0),
+    status: v.client_status,
+  })), [approved]);
+  const earnedThisMonth = billableItems.reduce((a, it) => a + it.amount, 0);
 
   const setStatus = async (v, s) => {
     const patch = { client_status: s };
@@ -130,7 +141,7 @@ export default function ClientHome() {
 
       {tab === 'review' && <ReviewGrid items={review} onStatus={setStatus} refresh={refresh} />}
       {tab === 'approved' && <ApprovedTable items={approved} refresh={refresh} isAdmin={false} />}
-      {tab === 'expenses' && <ExpensesTable expenses={expensesList} totals={expenseTotals} />}
+      {tab === 'expenses' && <BillableItemsTable items={billableItems} earned={earnedThisMonth} totals={totals} />}
       {tab === 'invoices' && <InvoicesTable bills={billsList} />}
     </div>
   );
@@ -364,41 +375,52 @@ export function ApprovedTable({ items, refresh, isAdmin }) {
   );
 }
 
-function ExpensesTable({ expenses, totals }) {
+function BillableItemsTable({ items, earned, totals }) {
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <MiniStat label="Total Billed" value={`₹${totals.total.toLocaleString()}`} />
-        <MiniStat label="Total Paid"   value={`₹${totals.paid.toLocaleString()}`} tone="green" />
-        <MiniStat label="Outstanding"  value={`₹${totals.due.toLocaleString()}`} tone="amber" />
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <MiniStat label="Earned"      value={`₹${earned.toLocaleString()}`}      tone="default" />
+        <MiniStat label="Billed"      value={`₹${totals.billed.toLocaleString()}`} />
+        <MiniStat label="Paid"        value={`₹${totals.paid.toLocaleString()}`}   tone="green" />
+        <MiniStat label="Outstanding" value={`₹${totals.due.toLocaleString()}`}    tone="amber" />
       </div>
       <div className="bg-[#0a1112] border border-[#152223] rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#152223] flex items-center gap-2">
           <Wallet className="w-4 h-4 text-[#5eead4]" />
           <h3 className="text-base font-semibold text-[#e6f7f6]">Expenses</h3>
-          <span className="ml-auto text-[11px] text-[#6b8788]">View-only</span>
+          <span className="ml-auto text-[11px] text-[#6b8788]">Auto-generated from approved videos</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-[#0d1516] text-[11px] uppercase tracking-wider text-[#6b8788]">
               <tr>
-                <th className="text-left px-4 py-3 font-medium">Date</th>
-                <th className="text-left px-4 py-3 font-medium">Description</th>
-                <th className="text-right px-4 py-3 font-medium">Amount</th>
-                <th className="text-left px-4 py-3 font-medium">Status</th>
+                <th className="text-left px-4 py-3 font-medium w-14">S. No</th>
+                <th className="text-left px-4 py-3 font-medium">File Name</th>
+                <th className="text-left px-4 py-3 font-medium">Category</th>
+                <th className="text-left px-4 py-3 font-medium w-24">Duration</th>
+                <th className="text-left px-4 py-3 font-medium w-20">Version</th>
+                <th className="text-right px-4 py-3 font-medium w-32">Amount</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#152223]">
-              {expenses.length === 0 ? (
-                <tr><td colSpan={4} className="px-4 py-10 text-center text-[#6b8788]">No expense entries.</td></tr>
-              ) : expenses.map((e) => (
-                <tr key={e.id} className="ev-row">
-                  <td className="px-4 py-3 text-[#a8bcbd] tabular-nums">{e.date}</td>
-                  <td className="px-4 py-3 text-[#e6f7f6]">{e.description}</td>
-                  <td className="px-4 py-3 text-right text-[#e6f7f6] tabular-nums">₹{Number(e.amount).toLocaleString()}</td>
-                  <td className="px-4 py-3"><StatusBadge status={e.status} /></td>
+              {items.length === 0 ? (
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-[#6b8788]">No approved items yet this month.</td></tr>
+              ) : items.map((it, idx) => (
+                <tr key={it.id} className="ev-row">
+                  <td className="px-4 py-3 text-[#7c9394] tabular-nums">{idx + 1}</td>
+                  <td className="px-4 py-3 text-[#e6f7f6] break-all">{it.file_name}</td>
+                  <td className="px-4 py-3 text-[#a8bcbd]">{it.category}</td>
+                  <td className="px-4 py-3 text-[#a8bcbd] tabular-nums">{it.duration}</td>
+                  <td className="px-4 py-3 text-[#a8bcbd] font-mono">{it.version}</td>
+                  <td className="px-4 py-3 text-right text-[#e6f7f6] tabular-nums">₹{it.amount.toLocaleString()}</td>
                 </tr>
               ))}
+              {items.length > 0 && (
+                <tr className="bg-[#0d1516]">
+                  <td className="px-4 py-3 font-semibold text-[#5eead4]" colSpan={5}>Total Earned</td>
+                  <td className="px-4 py-3 text-right font-semibold text-[#5eead4] tabular-nums">₹{items.reduce((a, i) => a + i.amount, 0).toLocaleString()}</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

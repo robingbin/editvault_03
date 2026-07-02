@@ -1,13 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, Plus, Phone, Mail, ArrowRight, Users, KeyRound, Eye, EyeOff, Pencil, Trash2, ArrowUp, ArrowDown, GripVertical } from 'lucide-react';
-import { clients as ALL, videos, persist, uid, apiCreateClient, apiUpdateClient, apiDeleteClient, apiMoveClient } from '../lib/store';
+import { clients as ALL, videos, bills, persist, uid, apiCreateClient, apiUpdateClient, apiDeleteClient, apiMoveClient } from '../lib/store';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../components/ui/alert-dialog';
 import { toast } from 'sonner';
 
 function pendingFor(clientId) {
   return videos.filter((v) => v.client_id === clientId && (v.editor_status !== 'Done' || v.client_status === 'Correction' || v.client_status === 'Rejected')).length;
+}
+
+// Current-month money summary per client — used on the client card.
+function financeFor(clientId) {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = d.getMonth() + 1;
+  const earned = videos
+    .filter((v) => v.client_id === clientId && v.year === y && v.month === m && ['Approved', 'Posted'].includes(v.client_status))
+    .reduce((a, v) => a + Number(v.amount || 0), 0);
+  const clientBills = bills.filter((b) => b.client_id === clientId && b.year === y && b.month === m);
+  const billed = clientBills.reduce((a, b) => a + Number(b.total_amount || 0), 0);
+  const paid = clientBills.filter((b) => b.status === 'Paid').reduce((a, b) => a + Number(b.total_amount || 0), 0);
+  return { earned, billed, paid, due: Math.max(0, billed - paid) };
 }
 
 const emptyForm = { name: '', username: '', password: '', phone: '', email: '', monthlyFee: 0 };
@@ -28,27 +42,33 @@ export default function Clients() {
     [q, tick]
   );
 
-  const move = (id, dir) => {
+  const move = async (id, dir) => {
     const i = ALL.findIndex((c) => c.id === id);
     if (i < 0) return;
     const j = i + dir;
     if (j < 0 || j >= ALL.length) return;
-    [ALL[i], ALL[j]] = [ALL[j], ALL[i]];
-    refresh();
+    try {
+      await apiMoveClient(id, dir);
+      refresh();
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Move failed');
+    }
   };
 
   const openNew  = () => setDialog({ open: true, mode: 'new', clientId: null });
   const openEdit = (c) => setDialog({ open: true, mode: 'edit', clientId: c.id });
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleting) return;
-    const i = ALL.findIndex((c) => c.id === deleting.id);
-    if (i >= 0) ALL.splice(i, 1);
-    // Also purge that client's videos so the store stays consistent
-    for (let k = videos.length - 1; k >= 0; k--) if (videos[k].client_id === deleting.id) videos.splice(k, 1);
-    refresh();
-    setDeleting(null);
-    toast.success('Client removed');
+    try {
+      await apiDeleteClient(deleting.id);
+      refresh();
+      toast.success('Client removed');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Delete failed');
+    } finally {
+      setDeleting(null);
+    }
   };
 
   return (
@@ -87,6 +107,7 @@ export default function Clients() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {filtered.map((c, visibleIdx) => {
           const pend = pendingFor(c.id);
+          const fin = financeFor(c.id);
           const globalIdx = ALL.findIndex((x) => x.id === c.id);
           return (
             <div key={c.id} className="group relative rounded-xl border border-[#152223] bg-[#0a1112] p-5 hover:border-[#1e3a3b] hover:-translate-y-0.5 transition-all">
@@ -125,6 +146,22 @@ export default function Clients() {
               <div className="mt-4 space-y-1.5 text-sm">
                 <div className="flex items-center gap-2 text-[#a8bcbd]"><Phone className="w-3.5 h-3.5 text-[#6b8788]" /> {c.phone || '\u2014'}</div>
                 <div className="flex items-center gap-2 text-[#a8bcbd] truncate"><Mail className="w-3.5 h-3.5 text-[#6b8788]" /> {c.email || '\u2014'}</div>
+              </div>
+
+              {/* Finance strip — current month */}
+              <div className="mt-4 grid grid-cols-3 gap-2">
+                <div className="rounded-lg border border-[#152223] bg-[#070d0e] px-2.5 py-2">
+                  <div className="text-[10px] uppercase tracking-wider text-[#6b8788]">Earned</div>
+                  <div className="text-[13px] font-semibold text-[#5eead4] tabular-nums">&#8377;{fin.earned.toLocaleString()}</div>
+                </div>
+                <div className="rounded-lg border border-[#152223] bg-[#070d0e] px-2.5 py-2">
+                  <div className="text-[10px] uppercase tracking-wider text-[#6b8788]">Billed</div>
+                  <div className="text-[13px] font-semibold text-[#e6f7f6] tabular-nums">&#8377;{fin.billed.toLocaleString()}</div>
+                </div>
+                <div className="rounded-lg border border-[#152223] bg-[#070d0e] px-2.5 py-2">
+                  <div className="text-[10px] uppercase tracking-wider text-[#6b8788]">Due</div>
+                  <div className={`text-[13px] font-semibold tabular-nums ${fin.due > 0 ? 'text-[#fbbf24]' : 'text-[#4ade80]'}`}>&#8377;{fin.due.toLocaleString()}</div>
+                </div>
               </div>
 
               <div className="mt-4 pt-4 border-t border-[#152223] flex items-center justify-between">

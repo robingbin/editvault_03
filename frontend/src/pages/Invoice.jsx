@@ -15,7 +15,7 @@ export default function Invoice() {
   const items = useMemo(() => {
     if (!bill || !client) return [];
     return getVideosByClient(client.id)
-      .filter((v) => v.year === bill.year && v.month === bill.month && v.client_status === 'Approved' && v.client_locked)
+      .filter((v) => v.year === bill.year && v.month === bill.month && ['Approved', 'Posted'].includes(v.client_status))
       .map((v) => ({
         id: v.id,
         file_name: v.file_name || `${v.name.replace(/\s+/g, '_')}_${(v.version || 'V1').toLowerCase()}`,
