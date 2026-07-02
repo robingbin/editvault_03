@@ -4,7 +4,7 @@ import StatusBadge from '../components/StatusBadge';
 import MonthYearFilter from '../components/MonthYearFilter';
 import CorrectionNotesDialog from '../components/CorrectionNotesDialog';
 import { useAuth } from '../context/AuthContext';
-import { getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, MONTH_LABEL, persist, settings } from '../lib/store';
+import { getClientById, videos, expenses, bills, MONTH_LABEL, persist, apiUpdateVideo, apiAddCorrectionNote } from '../lib/store';
 import { absoluteUrl, downloadUrl } from '../lib/api';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
@@ -42,11 +42,16 @@ export default function ClientHome() {
 
   const totals = expensesList.reduce((a, e) => { a.total += Number(e.amount || 0); if (e.status === 'Paid') a.paid += Number(e.amount || 0); else a.due += Number(e.amount || 0); return a; }, { total: 0, paid: 0, due: 0 });
 
-  const setStatus = (v, s) => {
-    v.client_status = s;
-    if (s === 'Approved' && v.editor_status === 'Corrections Updated') v.editor_status = 'Done';
-    refresh();
-    toast.success(`${s} – thanks!`);
+  const setStatus = async (v, s) => {
+    const patch = { client_status: s };
+    if (s === 'Approved' && v.editor_status === 'Corrections Updated') patch.editor_status = 'Done';
+    try {
+      await apiUpdateVideo(v.id, patch);
+      setTick((n) => n + 1);
+      toast.success(`${s} – thanks!`);
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Update failed');
+    }
   };
 
   if (!client) return <div className="p-8 text-[#7c9394]">No client mapped to this account.</div>;
@@ -119,22 +124,18 @@ function ReviewGrid({ items, onStatus, refresh }) {
   const [note, setNote] = useState('');
   const [notesFor, setNotesFor] = useState(null); // video whose thread we're viewing
 
-  const submit = () => {
+  const submit = async () => {
     if (!target) return;
     if (!note.trim()) { toast.error('Please describe what needs to change'); return; }
-    const list = target.corrections || (target.corrections = []);
-    list.push({
-      id: `cn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      at: new Date().toISOString(),
-      from: 'client',
-      note: note.trim(),
-    });
-    target.client_status = 'Correction';
-    // Reset editor state so admin sees a new correction to work on
-    target.editor_status = 'Sent To Client';
-    refresh && refresh();
-    setCorrectionOpen(false); setNote(''); setTarget(null);
-    toast.success('Correction request sent');
+    try {
+      await apiAddCorrectionNote(target.id, note.trim(), 'client');
+      await apiUpdateVideo(target.id, { client_status: 'Correction', editor_status: 'Sent To Client' });
+      refresh && refresh();
+      setCorrectionOpen(false); setNote(''); setTarget(null);
+      toast.success('Correction request sent');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Submit failed');
+    }
   };
 
   if (items.length === 0) return <div className="text-center py-16 text-[#6b8788] bg-[#0a1112] border border-[#152223] rounded-xl">Nothing pending your review right now.</div>;
@@ -242,11 +243,17 @@ export function ApprovedTable({ items, refresh, isAdmin }) {
   const [editId, setEditId] = useState(null);
   const [val, setVal] = useState('');
 
-  const save = (v) => {
-    v.posted_date = val || null;
-    if (v.posted_date) { v.client_status = 'Posted'; v.client_locked = true; }
-    setEditId(null); setVal(''); refresh();
-    toast.success('Posted date saved');
+  const save = async (v) => {
+    const posted_date = val || null;
+    const patch = { posted_date };
+    if (posted_date) { patch.client_status = 'Posted'; patch.client_locked = true; }
+    try {
+      await apiUpdateVideo(v.id, patch);
+      setEditId(null); setVal(''); refresh && refresh();
+      toast.success('Posted date saved');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Save failed');
+    }
   };
 
   return (

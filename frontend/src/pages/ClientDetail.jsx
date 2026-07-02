@@ -4,7 +4,7 @@ import { ArrowLeft, Phone, Mail, IndianRupee, Plus, Play, Pencil, Trash2, Video,
 import StatusBadge from '../components/StatusBadge';
 import MonthYearFilter from '../components/MonthYearFilter';
 import CorrectionNotesDialog from '../components/CorrectionNotesDialog';
-import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo } from '../lib/store';
+import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo, apiUpdateClient } from '../lib/store';
 import { uploadFile, absoluteUrl, downloadUrl } from '../lib/api';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/dialog';
@@ -602,21 +602,28 @@ function BillingTab({ client, videos, expenses, bills, refresh, filter }) {
 
 /* -------------------------- ACCESS TAB -------------------------- */
 function AccessTab({ client, refresh }) {
-  const [form, setForm] = useState({ username: client.username, password: client.password });
+  const [form, setForm] = useState({ username: client.username || '', password: '' });
   const [showPw, setShowPw] = useState(false);
 
-  const save = () => {
-    if (!form.username.trim() || !form.password.trim()) return toast.error('Both fields required');
+  const save = async () => {
+    if (!form.username.trim()) return toast.error('Username is required');
     const dup = clients.find((c) => c.id !== client.id && c.username.toLowerCase() === form.username.trim().toLowerCase());
     if (dup) return toast.error('Username already used');
-    client.username = form.username.trim().toLowerCase();
-    client.password = form.password;
-    refresh();
-    toast.success('Credentials updated');
+    const patch = { username: form.username.trim().toLowerCase() };
+    if (form.password && form.password.trim()) patch.password = form.password;
+    try {
+      await apiUpdateClient(client.id, patch);
+      setForm((f) => ({ ...f, password: '' }));
+      refresh && refresh();
+      toast.success('Credentials updated');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Update failed');
+    }
   };
 
   const copy = () => {
-    navigator.clipboard?.writeText(`Username: ${client.username}\nPassword: ${client.password}`);
+    const pw = form.password || '••••••••';
+    navigator.clipboard?.writeText(`Username: ${client.username}\nPassword: ${pw}`);
     toast.success('Credentials copied');
   };
 
@@ -631,9 +638,9 @@ function AccessTab({ client, refresh }) {
         <FieldWrap label="Username" full>
           <input value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value.replace(/\s+/g, '').toLowerCase() }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" />
         </FieldWrap>
-        <FieldWrap label="Password" full>
+        <FieldWrap label="Password (leave blank to keep)" full>
           <div className="relative">
-            <input value={form.password} type={showPw ? 'text' : 'password'} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} className="focus-teal w-full px-3 py-2 pr-9 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" />
+            <input value={form.password} type={showPw ? 'text' : 'password'} placeholder="••••••••" onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} className="focus-teal w-full px-3 py-2 pr-9 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" />
             <button type="button" onClick={() => setShowPw((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#6b8788] hover:text-[#e6f7f6]">
               {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>

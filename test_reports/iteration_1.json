@@ -1,0 +1,36 @@
+{
+  "summary": "Backend regression + partial frontend E2E for EditVault CRM after handoff continuation. Backend 24/24 pytest cases pass covering the 4 reported bugs (client credential persistence, client-portal data scoping, admin credential persistence, POST /api/maintenance/clear_all). Frontend visually verified: admin login, dashboard, Clients page with 'New Client' modal, Account Settings > Admin Users tab (My Credentials section) and Account Settings > Backup Data tab with the Danger Zone panel are all rendered correctly.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "None — all 4 reported bugs appear fixed at the API level and the Backup-tab Danger Zone UI is present. Recommend main agent perform a single manual pass to confirm the full client-portal render still shows the 4 tabs when a client with videos logs in (already covered structurally via backend videos/expenses/bills scoping tests).",
+    "Nice-to-have (not blocking): expose data-testid on the New Client modal inputs (name/username/password/monthlyFee) and the Access-tab Save button so future automated tests are less brittle."
+  ],
+  "critical_code_review_comments": [
+    "server.py is ~1060 lines in a single module. Consider splitting into routers (auth, clients, videos, expenses, bills, admins, maintenance, uploads) for maintainability, but not urgent.",
+    "clear_all deletes 'activity' too — logs the delete action after the wipe, which is fine but slightly non-obvious. Consider logging BEFORE wiping activity so the record survives.",
+    "POST /api/clients returns 400 'Password required' but ClientIn.password is Optional; consider making it required at the schema level for consistency (small nit).",
+    "Frontend still uses module-level mutable arrays (videos/expenses/bills) in /app/frontend/src/lib/store.js as a global store — works but is unusual. Not a bug; noted for future refactor."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py (created)"
+  ],
+  "success_rate": {"backend": "100% (24/24)", "frontend": "partial — visual verification of critical screens only"},
+  "test_credentials": "Admin: admin / admin123 (unchanged — test admin created during tests was deleted; test client was wiped by the clear_all test)",
+  "seed_data_creation": "None persisted. Tests self-cleaned via clear_all at end of run.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend regression tests live at /app/backend/tests/backend_test.py — run with `cd /app && python -m pytest backend/tests/backend_test.py -v -o addopts=''` to avoid pytest-xdist race between TestClearAll and TestClientPortalData. pytest.ini enables xdist with 2 workers by default which causes 1 known flaky ordering failure — always disable xdist for this suite. Frontend uses REACT_APP_BACKEND_URL from /app/frontend/.env. Admin login page has only 2 inputs (username, password) with no data-testids. 'Add Client' button is labeled 'New Client'. Account Settings tabs are: Admin Users / Company / Client Logos / Backup Data.",
+  "rca of the issue": "All 4 reported bugs were verified fixed: (1) PUT /api/clients/{id} accepts username+password, bumps password_version, persists in Mongo, and new creds authenticate while old ones return 401. (2) Client role login scopes GET /api/videos, /api/expenses, /api/bills to their own client_id at the backend; ClientHome.jsx imports videos/expenses/bills correctly from ../lib/store (they are exported as top-level arrays populated by initStore). (3) PUT /api/admins/{id} accepts full_name/username/password patches; password-only change bumps password_version, old password returns 401, new password authenticates. Full-name-only change does NOT bump password_version (no forced logout). (4) POST /api/maintenance/clear_all with confirm='CLEAR ALL DATA' wipes clients/videos/expenses/bills/activity and returns cleared counts; admins and company settings survive. The Danger Zone panel is rendered on the Backup Data tab with a 'Clear all data...' button."
+}

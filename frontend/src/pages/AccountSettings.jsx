@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Settings, User, Building2, Image as ImageIcon, DatabaseBackup, Eye, EyeOff, Save, Plus, Trash2, Upload, Download, Shield, KeyRound } from 'lucide-react';import { admins, clients, settings, snapshotFor, persist, uid, MONTH_LABEL, availableYears, apiClearAllData } from '../lib/store';
+import { Settings, User, Building2, Image as ImageIcon, DatabaseBackup, Eye, EyeOff, Save, Plus, Trash2, Upload, Download, Shield, KeyRound } from 'lucide-react';import { admins, clients, settings, snapshotFor, persist, uid, MONTH_LABEL, availableYears, apiClearAllData, apiCreateAdmin, apiUpdateAdmin, apiDeleteAdmin, apiUpdateSettings, apiUpdateClient } from '../lib/store';
 import { fileToDataURL } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'sonner';
@@ -38,6 +38,8 @@ export default function AccountSettings() {
       {tab === 'company' && <CompanyTab />}
       {tab === 'logos'   && <ClientLogosTab />}
       {tab === 'backup'  && <BackupTab />}
+
+      {tab === 'backup' && <ClearAllDataPanel />}
     </div>
   );
 }
@@ -46,28 +48,40 @@ export default function AccountSettings() {
 function AdminsTab() {
   const { profile, signOut } = useAuth();
   const [tick, setTick] = useState(0);
-  const refresh = () => { persist(); setTick((n) => n + 1); };
+  const refresh = () => setTick((n) => n + 1);
 
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ full_name: '', username: '', password: '' });
 
-  const addAdmin = () => {
+  const addAdmin = async () => {
     if (!form.username.trim() || !form.password.trim()) return toast.error('Username and password required');
     if (admins.some((a) => a.username.toLowerCase() === form.username.trim().toLowerCase()))
       return toast.error('Username already exists');
     if (clients.some((c) => c.username.toLowerCase() === form.username.trim().toLowerCase()))
       return toast.error('Username already used by a client');
-    admins.push({ id: uid('u'), username: form.username.trim().toLowerCase(), password: form.password, full_name: form.full_name.trim() || form.username, role: 'admin' });
-    setForm({ full_name: '', username: '', password: '' });
-    setOpen(false); refresh();
-    toast.success('Admin created');
+    try {
+      await apiCreateAdmin({
+        username: form.username.trim().toLowerCase(),
+        password: form.password,
+        full_name: form.full_name.trim() || form.username,
+      });
+      setForm({ full_name: '', username: '', password: '' });
+      setOpen(false); refresh();
+      toast.success('Admin created');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Create failed');
+    }
   };
 
-  const remove = (a) => {
+  const remove = async (a) => {
     if (a.username.toLowerCase() === profile?.username?.toLowerCase()) return toast.error("You can't remove yourself");
     if (admins.length <= 1) return toast.error('At least one admin required');
-    const i = admins.findIndex((x) => x.id === a.id);
-    if (i >= 0) { admins.splice(i, 1); refresh(); toast.success('Admin removed'); }
+    try {
+      await apiDeleteAdmin(a.id);
+      refresh(); toast.success('Admin removed');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Delete failed');
+    }
   };
 
   return (
@@ -132,23 +146,31 @@ function AdminsTab() {
 function MyCredentials({ onSaved, onLogout }) {
   const { profile } = useAuth();
   const me = admins.find((a) => a.username.toLowerCase() === profile?.username?.toLowerCase());
-  const [form, setForm] = useState({ username: me?.username || '', password: me?.password || '', full_name: me?.full_name || '' });
+  const [form, setForm] = useState({ username: me?.username || '', password: '', full_name: me?.full_name || '' });
 
   const save = async () => {
     if (!me) return;
-    if (!form.username.trim() || !form.password.trim()) return toast.error('Username and password required');
+    if (!form.username.trim()) return toast.error('Username required');
     const dup = admins.find((a) => a.id !== me.id && a.username.toLowerCase() === form.username.trim().toLowerCase());
     if (dup) return toast.error('Username already used');
     const changedUsername = me.username.toLowerCase() !== form.username.trim().toLowerCase();
-    me.username = form.username.trim().toLowerCase();
-    me.password = form.password;
-    me.full_name = form.full_name.trim();
-    onSaved();
-    if (changedUsername) {
-      toast.success('Credentials updated — please sign in again');
-      setTimeout(() => onLogout && onLogout(), 800);
-    } else {
-      toast.success('Credentials updated');
+    const patch = {
+      username: form.username.trim().toLowerCase(),
+      full_name: form.full_name.trim(),
+    };
+    if (form.password && form.password.trim()) patch.password = form.password;
+    try {
+      await apiUpdateAdmin(me.id, patch);
+      setForm((f) => ({ ...f, password: '' }));
+      onSaved && onSaved();
+      if (changedUsername || form.password) {
+        toast.success('Credentials updated — please sign in again');
+        setTimeout(() => onLogout && onLogout(), 800);
+      } else {
+        toast.success('Profile updated');
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Update failed');
     }
   };
 
@@ -160,7 +182,7 @@ function MyCredentials({ onSaved, onLogout }) {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <Field label="Full Name" value={form.full_name} onChange={(v) => setForm((f) => ({ ...f, full_name: v }))} />
         <Field label="Username"  value={form.username}  onChange={(v) => setForm((f) => ({ ...f, username: v.replace(/\s+/g, '').toLowerCase() }))} />
-        <FieldPassword label="Password" value={form.password} onChange={(v) => setForm((f) => ({ ...f, password: v }))} />
+        <FieldPassword label="Password (leave blank to keep)" value={form.password} onChange={(v) => setForm((f) => ({ ...f, password: v }))} />
       </div>
       <div className="mt-5">
         <button onClick={save} className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] text-[#062626] text-sm font-semibold"><Save className="w-4 h-4" /> Save</button>
@@ -171,13 +193,20 @@ function MyCredentials({ onSaved, onLogout }) {
 
 function PromoteClient({ onSaved }) {
   const [selected, setSelected] = useState('');
-  const promote = () => {
+  const [password, setPassword] = useState('');
+  const promote = async () => {
     const c = clients.find((x) => x.id === selected);
     if (!c) return toast.error('Pick a client');
     if (admins.some((a) => a.username.toLowerCase() === c.username.toLowerCase())) return toast.error('Already an admin');
-    admins.push({ id: uid('u'), username: c.username, password: c.password, full_name: c.name, role: 'admin' });
-    onSaved(); toast.success(`${c.name} promoted to admin`);
-    setSelected('');
+    if (!password.trim()) return toast.error('Set a password for the new admin account');
+    try {
+      await apiCreateAdmin({ username: c.username, password, full_name: c.name });
+      onSaved && onSaved();
+      toast.success(`${c.name} promoted to admin`);
+      setSelected(''); setPassword('');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Promote failed');
+    }
   };
   return (
     <div className="bg-[#0a1112] border border-[#152223] rounded-xl p-4 flex flex-wrap items-end gap-3">
@@ -187,6 +216,10 @@ function PromoteClient({ onSaved }) {
           <option value="">Select a client…</option>
           {clients.map((c) => (<option key={c.id} value={c.id}>{c.name} (@{c.username})</option>))}
         </select>
+      </div>
+      <div className="min-w-[180px]">
+        <label className="block text-[12px] text-[#a8bcbd] mb-1">Admin password</label>
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" />
       </div>
       <button onClick={promote} className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[#243334] bg-[#0f1819] text-sm text-[#5eead4] hover:bg-[#152223]">
         <Shield className="w-4 h-4" /> Make Admin
@@ -199,9 +232,13 @@ function PromoteClient({ onSaved }) {
 function CompanyTab() {
   const [form, setForm] = useState({ ...settings.company });
   const [logo, setLogo] = useState(settings.company.logo_url || '');
-  const save = () => {
-    Object.assign(settings.company, { ...form, logo_url: logo });
-    persist(); toast.success('Company details saved');
+  const save = async () => {
+    try {
+      await apiUpdateSettings({ ...form, logo_url: logo });
+      toast.success('Company details saved');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Save failed');
+    }
   };
   const pickLogo = async (e) => {
     const f = e.target.files?.[0];
@@ -248,16 +285,28 @@ function CompanyTab() {
 /* -------------------- Client logos -------------------- */
 function ClientLogosTab() {
   const [tick, setTick] = useState(0);
-  const refresh = () => { persist(); setTick((n) => n + 1); };
+  const refresh = () => setTick((n) => n + 1);
 
   const pick = async (c, e) => {
     const f = e.target.files?.[0];
     if (!f) return;
     if (f.size > 1024 * 1024) return toast.error('Logo should be under 1MB');
-    c.logo_url = await fileToDataURL(f);
-    refresh(); toast.success(`${c.name} logo updated`);
+    const url = await fileToDataURL(f);
+    try {
+      await apiUpdateClient(c.id, { logo_url: url });
+      refresh(); toast.success(`${c.name} logo updated`);
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Update failed');
+    }
   };
-  const clear = (c) => { c.logo_url = ''; refresh(); };
+  const clear = async (c) => {
+    try {
+      await apiUpdateClient(c.id, { logo_url: '' });
+      refresh();
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Update failed');
+    }
+  };
 
   return (
     <div className="bg-[#0a1112] border border-[#152223] rounded-xl overflow-hidden">
