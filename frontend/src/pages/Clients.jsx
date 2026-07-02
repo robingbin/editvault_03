@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, Plus, Phone, Mail, ArrowRight, Users, KeyRound, Eye, EyeOff, Pencil, Trash2, ArrowUp, ArrowDown, GripVertical } from 'lucide-react';
-import { clients as ALL, videos, persist, uid } from '../lib/store';
+import { clients as ALL, videos, persist, uid, apiCreateClient, apiUpdateClient, apiDeleteClient, apiMoveClient } from '../lib/store';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../components/ui/alert-dialog';
 import { toast } from 'sonner';
@@ -202,39 +202,43 @@ function ClientDialog({ open, mode, clientId, onClose, onSaved }) {
 
   const isEdit = mode === 'edit' && !!source;
 
-  const save = () => {
+  const save = async () => {
     if (!form.name.trim())     return toast.error('Name is required');
     if (!form.username.trim()) return toast.error('Username is required');
     if (!isEdit && !form.password.trim()) return toast.error('Password is required');
 
     const uname = form.username.trim().toLowerCase();
-    const dup = ALL.find((c) => c.username.toLowerCase() === uname && c.id !== (source?.id || ''));
-    if (dup) return toast.error('Username already taken');
 
-    if (isEdit) {
-      source.name = form.name.trim();
-      source.username = uname;
-      if (form.password && form.password.trim()) source.password = form.password;
-      source.phone = form.phone;
-      source.email = form.email;
-      source.monthlyFee = Number(form.monthlyFee) || 0;
-      toast.success('Client updated');
-    } else {
-      ALL.push({
-        id: uid('c'),
-        name: form.name.trim(),
-        username: uname,
-        password: form.password,
-        phone: form.phone,
-        email: form.email,
-        monthlyFee: Number(form.monthlyFee) || 0,
-        active: true,
-        logo_url: '',
-      });
-      toast.success('Client added \u2014 credentials ready');
+    try {
+      if (isEdit) {
+        const patch = {
+          name: form.name.trim(),
+          username: uname,
+          phone: form.phone,
+          email: form.email,
+          monthlyFee: Number(form.monthlyFee) || 0,
+        };
+        if (form.password && form.password.trim()) patch.password = form.password;
+        await apiUpdateClient(source.id, patch);
+        toast.success('Client updated');
+      } else {
+        await apiCreateClient({
+          name: form.name.trim(),
+          username: uname,
+          password: form.password,
+          phone: form.phone,
+          email: form.email,
+          monthlyFee: Number(form.monthlyFee) || 0,
+          active: true,
+          logo_url: '',
+        });
+        toast.success('Client added — credentials ready');
+      }
+      onSaved();
+      onClose();
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Save failed');
     }
-    onSaved();
-    onClose();
   };
 
   return (

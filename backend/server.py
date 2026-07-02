@@ -979,6 +979,23 @@ async def create_activity(body: ActivityIn, admin: Dict[str, Any] = Depends(requ
     return {"ok": "true"}
 
 
+class ClearAllIn(BaseModel):
+    confirm: str  # must equal "CLEAR ALL DATA"
+
+
+@api.post("/maintenance/clear_all")
+async def clear_all(body: ClearAllIn, admin: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """Danger: removes all business data. Keeps admin users and company profile."""
+    if body.confirm != "CLEAR ALL DATA":
+        raise HTTPException(400, "Confirmation phrase mismatch")
+    cleared = {}
+    for coll in ("clients", "videos", "expenses", "bills", "activity"):
+        res = await db[coll].delete_many({})
+        cleared[coll] = res.deleted_count
+    await _log_activity(admin.get("username", "admin"), "Cleared all business data", "", "")
+    return {"ok": "true", "cleared": cleared}
+
+
 # ---------------------------------------------------------------------------
 # Uploads (public read; write requires auth)
 # ---------------------------------------------------------------------------

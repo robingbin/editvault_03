@@ -311,6 +311,15 @@ export async function apiAddCategory(name) {
   return categories;
 }
 
+export async function apiClearAllData() {
+  const res = await http.post('/maintenance/clear_all', { confirm: 'CLEAR ALL DATA' });
+  replaceArr(clients, []); replaceArr(videos, []); replaceArr(expenses, []);
+  replaceArr(bills, []); replaceArr(activityLog, []);
+  Object.keys(known).forEach((k) => known[k].clear());
+  bumpVersion();
+  return res.data;
+}
+
 // ---------------------------------------------------------------------------
 // nextInvoiceNo -- server assigns it when POSTing bills; kept as a stub for
 // legacy call-sites that used the client-side counter.

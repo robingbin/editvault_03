@@ -12,7 +12,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 
 export default function ClientHome() {
   const { profile } = useAuth();
-  const client = getClientById(profile?.client_id);
+  // For client role, the backend already scopes clients/videos/expenses/bills to this account.
+  // Prefer the profile as the source of truth so a missing `clients[0]` never blanks the UI.
+  const clientFromStore = getClientById(profile?.client_id);
+  const client = clientFromStore || (profile?.role === 'client' ? {
+    id: profile.client_id,
+    name: profile.full_name || profile.username,
+    username: profile.username,
+    logo_url: '',
+  } : null);
   const [tab, setTab] = useState('review');
   const [filter, setFilter] = useState(() => { const d = new Date(); return { month: d.getMonth() + 1, year: d.getFullYear() }; });
   const [tick, setTick] = useState(0);
@@ -20,22 +28,22 @@ export default function ClientHome() {
 
   const inMonth = React.useCallback((y, m) => filter.month === 0 ? y === filter.year : y === filter.year && m === filter.month, [filter]);
 
-  const items = useMemo(() => client ? getVideosByClient(client.id).filter((v) => inMonth(v.year, v.month)) : [], [client, filter, tick, inMonth]);
+  // Backend already restricts these arrays to the current client — no need to
+  // double-filter by client_id, which would blank the UI if the client id in
+  // `clients` differs from the token subject.
+  const items    = useMemo(() => videos.filter((v) => inMonth(v.year, v.month)),   [filter, tick, inMonth]);
   const approved = useMemo(() => items.filter((v) => ['Approved', 'Posted'].includes(v.client_status)), [items]);
   const review = useMemo(() => items.filter((v) => (
-    // Waiting for the client's first review
     (['Sent To Client', 'Done'].includes(v.editor_status) && !['Approved', 'Posted'].includes(v.client_status))
-    // OR editor has re-sent after correction – client needs to approve the fix
     || v.editor_status === 'Corrections Updated'
   )), [items]);
-  const expenses = useMemo(() => client ? getExpensesByClient(client.id).filter((e) => inMonth(e.year, e.month)) : [], [client, filter, tick, inMonth]);
-  const bills = useMemo(() => client ? getBillsByClient(client.id).filter((b) => inMonth(b.year, b.month)) : [], [client, filter, tick, inMonth]);
+  const expensesList = useMemo(() => expenses.filter((e) => inMonth(e.year, e.month)), [filter, tick, inMonth]);
+  const billsList    = useMemo(() => bills.filter((b) => inMonth(b.year, b.month)),    [filter, tick, inMonth]);
 
-  const totals = expenses.reduce((a, e) => { a.total += Number(e.amount || 0); if (e.status === 'Paid') a.paid += Number(e.amount || 0); else a.due += Number(e.amount || 0); return a; }, { total: 0, paid: 0, due: 0 });
+  const totals = expensesList.reduce((a, e) => { a.total += Number(e.amount || 0); if (e.status === 'Paid') a.paid += Number(e.amount || 0); else a.due += Number(e.amount || 0); return a; }, { total: 0, paid: 0, due: 0 });
 
   const setStatus = (v, s) => {
     v.client_status = s;
-    // When client approves a "Corrections Updated" video, close the loop – editor status becomes Done.
     if (s === 'Approved' && v.editor_status === 'Corrections Updated') v.editor_status = 'Done';
     refresh();
     toast.success(`${s} – thanks!`);
@@ -89,8 +97,8 @@ export default function ClientHome() {
 
       {tab === 'review' && <ReviewGrid items={review} onStatus={setStatus} refresh={refresh} />}
       {tab === 'approved' && <ApprovedTable items={approved} refresh={refresh} isAdmin={false} />}
-      {tab === 'expenses' && <ExpensesTable expenses={expenses} totals={totals} />}
-      {tab === 'invoices' && <InvoicesTable bills={bills} />}
+      {tab === 'expenses' && <ExpensesTable expenses={expensesList} totals={totals} />}
+      {tab === 'invoices' && <InvoicesTable bills={billsList} />}
     </div>
   );
 }

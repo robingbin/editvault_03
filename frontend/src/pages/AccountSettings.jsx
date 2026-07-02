@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Settings, User, Building2, Image as ImageIcon, DatabaseBackup, Eye, EyeOff, Save, Plus, Trash2, Upload, Download, Shield, KeyRound } from 'lucide-react';
-import { admins, clients, settings, snapshotFor, persist, uid, MONTH_LABEL, availableYears } from '../lib/store';
+import { Settings, User, Building2, Image as ImageIcon, DatabaseBackup, Eye, EyeOff, Save, Plus, Trash2, Upload, Download, Shield, KeyRound } from 'lucide-react';import { admins, clients, settings, snapshotFor, persist, uid, MONTH_LABEL, availableYears, apiClearAllData } from '../lib/store';
 import { fileToDataURL } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'sonner';
@@ -409,6 +408,53 @@ function FieldPassword({ label, value, onChange }) {
           {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
         </button>
       </div>
+    </div>
+  );
+}
+
+function ClearAllDataPanel() {
+  const [open, setOpen] = useState(false);
+  const [phrase, setPhrase] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const perform = async () => {
+    if (phrase.trim() !== 'CLEAR ALL DATA') return toast.error('Type the confirmation phrase exactly');
+    setBusy(true);
+    try {
+      const res = await apiClearAllData();
+      const c = res?.cleared || {};
+      const total = Object.values(c).reduce((a, n) => a + Number(n || 0), 0);
+      toast.success(`Cleared ${total} records`);
+      setOpen(false); setPhrase('');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Clear failed');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="mt-8 rounded-xl border border-[#5b1e1e] bg-[#1a0d0d] p-5">
+      <h4 className="text-base font-semibold text-[#f87171] flex items-center gap-2">
+        <DatabaseBackup className="w-4 h-4" /> Danger Zone — Clear All Data
+      </h4>
+      <p className="text-xs text-[#a86a6a] mt-1">
+        Permanently deletes every client, video, expense, bill and activity entry from MongoDB. Admin users and company settings are kept. This action cannot be undone — export a backup first.
+      </p>
+      {!open ? (
+        <button onClick={() => setOpen(true)} className="mt-4 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[#5b1e1e] bg-[#2a1414] text-[#f87171] text-sm font-semibold hover:bg-[#3a1a1a]">
+          <Trash2 className="w-4 h-4" /> Clear all data…
+        </button>
+      ) : (
+        <div className="mt-4 space-y-2">
+          <label className="block text-xs text-[#a8bcbd]">Type <span className="font-mono text-[#f87171]">CLEAR ALL DATA</span> to confirm:</label>
+          <input value={phrase} onChange={(e) => setPhrase(e.target.value)} className="focus-teal w-full max-w-md px-3 py-2 rounded-lg bg-[#070d0e] border border-[#5b1e1e] text-sm text-[#e6f7f6]" />
+          <div className="flex gap-2 pt-1">
+            <button disabled={busy} onClick={perform} className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#7f1d1d] hover:bg-[#991b1b] text-white text-sm font-semibold disabled:opacity-60">
+              <Trash2 className="w-4 h-4" /> {busy ? 'Clearing…' : 'Confirm & Clear'}
+            </button>
+            <button onClick={() => { setOpen(false); setPhrase(''); }} className="px-3.5 py-2 rounded-lg border border-[#243334] bg-[#0f1819] text-sm text-[#a8bcbd] hover:bg-[#152223]">Cancel</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
