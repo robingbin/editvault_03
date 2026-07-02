@@ -1,10 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Play, CheckCircle2, XCircle, MessageSquare, Lock, ClipboardCheck, Download, Wallet, ReceiptText, Video, CalendarClock, ExternalLink, Eye, Sparkles } from 'lucide-react';
 import StatusBadge from '../components/StatusBadge';
 import MonthYearFilter from '../components/MonthYearFilter';
 import CorrectionNotesDialog from '../components/CorrectionNotesDialog';
 import { useAuth } from '../context/AuthContext';
-import { getClientById, videos, expenses, bills, MONTH_LABEL, persist, apiUpdateVideo, apiAddCorrectionNote } from '../lib/store';
+import { getClientById, videos, expenses, bills, MONTH_LABEL, persist, apiUpdateVideo, apiAddCorrectionNote, refetchLive } from '../lib/store';
 import { absoluteUrl, downloadUrl } from '../lib/api';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
@@ -25,6 +25,28 @@ export default function ClientHome() {
   const [filter, setFilter] = useState(() => { const d = new Date(); return { month: d.getMonth() + 1, year: d.getFullYear() }; });
   const [tick, setTick] = useState(0);
   const refresh = () => { persist(); setTick((n) => n + 1); };
+
+  // Auto-refetch every 20s + on tab focus so admin uploads appear without re-login.
+  useEffect(() => {
+    let alive = true;
+    const tickIt = async () => {
+      if (!alive) return;
+      await refetchLive();
+      if (alive) setTick((n) => n + 1);
+    };
+    const id = setInterval(tickIt, 20000);
+    const onFocus = () => tickIt();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    // Also fetch immediately on mount so navigating in from login shows fresh data.
+    tickIt();
+    return () => {
+      alive = false;
+      clearInterval(id);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, []);
 
   const inMonth = React.useCallback((y, m) => filter.month === 0 ? y === filter.year : y === filter.year && m === filter.month, [filter]);
 

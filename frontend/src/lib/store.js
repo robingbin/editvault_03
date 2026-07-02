@@ -111,6 +111,26 @@ export async function initStore(profile) {
   bumpVersion();
 }
 
+// Lightweight refetch — pulls the mutating collections (videos/expenses/bills)
+// without re-fetching everything. Used for polling & window-focus revalidation
+// so the Client Portal (and admin dashboards) stay in sync with server state.
+export async function refetchLive() {
+  try {
+    const [vs, es, bs] = await Promise.all([
+      http.get('/videos').then((r) => r.data),
+      http.get('/expenses').then((r) => r.data),
+      http.get('/bills').then((r) => r.data),
+    ]);
+    replaceArr(videos, vs || []);
+    replaceArr(expenses, es || []);
+    replaceArr(bills, bs || []);
+    known.videos   = new Set(videos.map((x) => x.id));
+    known.expenses = new Set(expenses.map((x) => x.id));
+    known.bills    = new Set(bills.map((x) => x.id));
+    bumpVersion();
+  } catch (_) { /* silent */ }
+}
+
 export function clearStore() {
   replaceArr(clients, []); replaceArr(videos, []); replaceArr(expenses, []);
   replaceArr(bills, []); replaceArr(admins, []); replaceArr(activityLog, []);
