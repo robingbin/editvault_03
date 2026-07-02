@@ -30,12 +30,16 @@ export default function ClientDetail() {
   const bList  = useMemo(() => client ? getBillsByClient(client.id).filter((b) => inMonth(b.year, b.month)) : [],    [client, filter, tick, inMonth]);
 
   const totals = useMemo(() => {
-    const amt = vList.reduce((a, v) => a + Number(v.amount || 0), 0);
-    const billable = vList.filter((v) => v.client_status === 'Approved' && v.client_locked).reduce((a, v) => a + Number(v.amount || 0), 0);
-    const paid = eList.filter((e) => e.status === 'Paid').reduce((a, e) => a + Number(e.amount || 0), 0);
-    const outstanding = eList.filter((e) => e.status !== 'Paid').reduce((a, e) => a + Number(e.amount || 0), 0);
-    return { count: vList.length, amount: amt, billable, paid, outstanding };
-  }, [vList, eList]);
+    // Earned = sum of Approved+Posted video amounts for the month (billable work done)
+    const earned = vList
+      .filter((v) => ['Approved', 'Posted'].includes(v.client_status))
+      .reduce((a, v) => a + Number(v.amount || 0), 0);
+    // Billed / Paid / Outstanding — from actual bills for the month
+    const billed = bList.reduce((a, b) => a + Number(b.total_amount || 0), 0);
+    const paid   = bList.filter((b) => b.status === 'Paid').reduce((a, b) => a + Number(b.total_amount || 0), 0);
+    const outstanding = Math.max(0, billed - paid);
+    return { count: vList.length, earned, billed, paid, outstanding };
+  }, [vList, bList]);
 
   const refresh = () => { persist(); setTick((n) => n + 1); };
 
@@ -61,10 +65,11 @@ export default function ClientDetail() {
               <span className="inline-flex items-center gap-1.5"><IndianRupee className="w-3.5 h-3.5 text-[#6b8788]" />{client.monthlyFee.toLocaleString()} / month</span>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <StatMini label="Videos"      value={totals.count} />
-            <StatMini label="Billed"      value={`₹${totals.paid.toLocaleString()}`} tone="green" />
-            <StatMini label="Outstanding" value={`₹${totals.outstanding.toLocaleString()}`} tone="amber" />
+            <StatMini label="Earned"      value={`₹${totals.earned.toLocaleString()}`}      tone="teal" />
+            <StatMini label="Billed"      value={`₹${totals.billed.toLocaleString()}`} />
+            <StatMini label="Paid"        value={`₹${totals.paid.toLocaleString()}`}        tone="green" />
           </div>
         </div>
       </div>
@@ -84,7 +89,7 @@ export default function ClientDetail() {
       </div>
 
       {tab === 'videos'   && <VideosTab   client={client} videos={vList} refresh={refresh} filter={filter} />}
-      {tab === 'expenses' && <ExpensesTab client={client} expenses={eList} refresh={refresh} filter={filter} />}
+      {tab === 'expenses' && <ExpensesTab client={client} videos={vList} bills={bList} totals={totals} refresh={refresh} filter={filter} />}
       {tab === 'billing'  && <BillingTab  client={client} videos={vList} expenses={eList} bills={bList} refresh={refresh} filter={filter} />}
       {tab === 'access'   && <AccessTab   client={client} refresh={refresh} />}
     </div>
@@ -92,7 +97,7 @@ export default function ClientDetail() {
 }
 
 function StatMini({ label, value, tone = 'default' }) {
-  const color = tone === 'green' ? 'text-[#4ade80]' : tone === 'amber' ? 'text-[#fbbf24]' : 'text-[#e6f7f6]';
+  const color = tone === 'green' ? 'text-[#4ade80]' : tone === 'amber' ? 'text-[#fbbf24]' : tone === 'teal' ? 'text-[#5eead4]' : 'text-[#e6f7f6]';
   return (
     <div className="px-4 py-2 rounded-lg bg-[#0f1819] border border-[#243334] min-w-[110px]">
       <div className="text-[10px] uppercase text-[#6b8788] tracking-wider">{label}</div>
@@ -379,35 +384,73 @@ function FieldWrap({ label, children, full }) {
 }
 
 /* -------------------------- EXPENSES TAB -------------------------- */
-function ExpensesTab({ client, expenses, refresh, filter }) {
-  const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ date: new Date().toISOString().slice(0,10), description: '', amount: 0, status: 'Unpaid' });
+function ExpensesTab({ client, videos, bills, totals, refresh, filter }) {
+  const navigate = useNavigate();
+  // Auto-generated billable items = Approved + Posted videos for the selected month.
+  const items = useMemo(() => videos
+    .filter((v) => ['Approved', 'Posted'].includes(v.client_status))
+    .map((v) => ({
+      id: v.id,
+      file_name: v.file_name || `${v.name.replace(/\s+/g, '_')}_${(v.version || 'v1').toLowerCase()}`,
+      category: v.category,
+      duration: v.duration,
+      version: v.version,
+      amount: Number(v.amount || 0),
+      status: v.client_status,
+    })), [videos]);
+  const earned = items.reduce((a, it) => a + it.amount, 0);
 
-  const save = () => {
-    if (!form.description.trim()) return toast.error('Description required');
-    const d = new Date(form.date);
-    ALL_EXP.push({ id: uid('e'), client_id: client.id, date: form.date, description: form.description.trim(), amount: Number(form.amount) || 0, status: form.status, year: d.getFullYear(), month: d.getMonth() + 1 });
-    setForm({ date: new Date().toISOString().slice(0,10), description: '', amount: 0, status: 'Unpaid' });
-    setOpen(false); refresh();
-    toast.success('Expense added');
+  const [year, month] = [filter.year, filter.month === 0 ? new Date().getMonth() + 1 : filter.month];
+  const existing = bills.find((b) => b.year === year && b.month === month);
+
+  const generate = async () => {
+    if (items.length === 0) {
+      toast.error('No approved items to bill for this month');
+      return;
+    }
+    try {
+      if (existing) {
+        await apiUpdateBill(existing.id, {
+          subtotal: earned,
+          discount: existing.discount || 0,
+          tax: existing.tax || 0,
+          total_amount: Math.max(0, earned - Number(existing.discount || 0) + Number(existing.tax || 0)),
+        });
+        toast.success('Bill refreshed with latest items');
+        refresh && refresh();
+        navigate(`/invoice/${existing.id}`);
+      } else {
+        const created = await apiUpsertBill({
+          client_id: client.id,
+          year, month,
+          subtotal: earned,
+          discount: 0,
+          tax: 0,
+          total_amount: earned,
+          status: 'Pending',
+        });
+        toast.success('Bill generated');
+        refresh && refresh();
+        if (created && created.id) navigate(`/invoice/${created.id}`);
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Save failed');
+    }
   };
-
-  const toggleStatus = (e) => { e.status = e.status === 'Paid' ? 'Unpaid' : 'Paid'; refresh(); };
-  const remove = (e) => { const i = ALL_EXP.findIndex((x) => x.id === e.id); if (i >= 0) { ALL_EXP.splice(i, 1); refresh(); } };
-
-  const totals = expenses.reduce((a, e) => { a.total += Number(e.amount || 0); if (e.status === 'Paid') a.paid += Number(e.amount || 0); else a.due += Number(e.amount || 0); return a; }, { total: 0, paid: 0, due: 0 });
 
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <StatMini label="Total Billed" value={`₹${totals.total.toLocaleString()}`} />
-        <StatMini label="Total Paid"   value={`₹${totals.paid.toLocaleString()}`} tone="green" />
-        <StatMini label="Outstanding"  value={`₹${totals.due.toLocaleString()}`} tone="amber" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <StatMini label="Earned"      value={`₹${earned.toLocaleString()}`}          tone="teal" />
+        <StatMini label="Billed"      value={`₹${totals.billed.toLocaleString()}`} />
+        <StatMini label="Paid"        value={`₹${totals.paid.toLocaleString()}`}     tone="green" />
+        <StatMini label="Outstanding" value={`₹${totals.outstanding.toLocaleString()}`} tone="amber" />
       </div>
 
-      <div className="flex justify-end">
-        <button onClick={() => setOpen(true)} className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] text-[#062626] text-sm font-semibold">
-          <Plus className="w-4 h-4" /> Add Expense
+      <div className="flex flex-wrap items-center gap-2 justify-end">
+        <div className="text-[12px] text-[#6b8788] mr-auto">Auto-generated from Approved &amp; Posted videos for {MONTH_LABEL[month] || ''} {year}.</div>
+        <button onClick={generate} disabled={items.length === 0} className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] disabled:opacity-40 disabled:cursor-not-allowed text-[#062626] text-sm font-semibold">
+          <ReceiptText className="w-4 h-4" /> {existing ? 'Update & Open Bill' : 'Generate Bill'}
         </button>
       </div>
 
@@ -416,55 +459,37 @@ function ExpensesTab({ client, expenses, refresh, filter }) {
           <table className="w-full text-sm">
             <thead className="bg-[#0d1516] text-[11px] uppercase tracking-wider text-[#6b8788]">
               <tr>
-                <th className="text-left px-4 py-3 font-medium">Date</th>
-                <th className="text-left px-4 py-3 font-medium">Description</th>
-                <th className="text-right px-4 py-3 font-medium">Amount</th>
-                <th className="text-left px-4 py-3 font-medium">Status</th>
-                <th className="text-right px-4 py-3 font-medium">Actions</th>
+                <th className="text-left px-4 py-3 font-medium w-14">S. No</th>
+                <th className="text-left px-4 py-3 font-medium">File Name</th>
+                <th className="text-left px-4 py-3 font-medium">Category</th>
+                <th className="text-left px-4 py-3 font-medium w-24">Duration</th>
+                <th className="text-left px-4 py-3 font-medium w-20">Version</th>
+                <th className="text-right px-4 py-3 font-medium w-32">Amount</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#152223]">
-              {expenses.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-10 text-center text-[#6b8788]">No expenses in this period.</td></tr>
-              ) : expenses.map((e) => (
-                <tr key={e.id} className="ev-row">
-                  <td className="px-4 py-3 text-[#a8bcbd] tabular-nums">{e.date}</td>
-                  <td className="px-4 py-3 text-[#e6f7f6]">{e.description}</td>
-                  <td className="px-4 py-3 text-right text-[#e6f7f6] tabular-nums">₹{Number(e.amount).toLocaleString()}</td>
-                  <td className="px-4 py-3"><StatusBadge status={e.status} /></td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => toggleStatus(e)} title="Toggle Paid/Unpaid" className="p-1.5 rounded-md text-[#5eead4] hover:bg-[#0f2020]"><Check className="w-4 h-4" /></button>
-                      <button onClick={() => remove(e)} className="p-1.5 rounded-md text-[#f87171] hover:bg-[#2a1414]"><Trash2 className="w-4 h-4" /></button>
-                    </div>
-                  </td>
+              {items.length === 0 ? (
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-[#6b8788]">No approved items yet this month.</td></tr>
+              ) : items.map((it, idx) => (
+                <tr key={it.id} className="ev-row">
+                  <td className="px-4 py-3 text-[#7c9394] tabular-nums">{idx + 1}</td>
+                  <td className="px-4 py-3 text-[#e6f7f6] break-all">{it.file_name}</td>
+                  <td className="px-4 py-3 text-[#a8bcbd]">{it.category}</td>
+                  <td className="px-4 py-3 text-[#a8bcbd] tabular-nums">{it.duration}</td>
+                  <td className="px-4 py-3 text-[#a8bcbd] font-mono">{it.version}</td>
+                  <td className="px-4 py-3 text-right text-[#e6f7f6] tabular-nums">₹{it.amount.toLocaleString()}</td>
                 </tr>
               ))}
+              {items.length > 0 && (
+                <tr className="bg-[#0d1516]">
+                  <td className="px-4 py-3 font-semibold text-[#5eead4]" colSpan={5}>Total Earned</td>
+                  <td className="px-4 py-3 text-right font-semibold text-[#5eead4] tabular-nums">₹{earned.toLocaleString()}</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       </div>
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="bg-[#0a1112] border border-[#243334] text-[#e6f7f6]">
-          <DialogHeader><DialogTitle>New Expense</DialogTitle></DialogHeader>
-          <div className="grid grid-cols-2 gap-3">
-            <FieldWrap label="Date"><input type="date" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" /></FieldWrap>
-            <FieldWrap label="Amount (₹)"><input type="number" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" /></FieldWrap>
-            <FieldWrap label="Description" full><input value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" placeholder="e.g. Thumbnail design" /></FieldWrap>
-            <FieldWrap label="Status">
-              <select value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm">
-                <option value="Unpaid">Unpaid</option>
-                <option value="Paid">Paid</option>
-              </select>
-            </FieldWrap>
-          </div>
-          <DialogFooter>
-            <button onClick={() => setOpen(false)} className="px-3.5 py-2 rounded-lg border border-[#243334] bg-[#0f1819] text-sm text-[#a8bcbd] hover:bg-[#152223]">Cancel</button>
-            <button onClick={save} className="px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] text-[#062626] text-sm font-semibold">Save</button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }
