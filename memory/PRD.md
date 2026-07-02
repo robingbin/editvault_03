@@ -1,0 +1,75 @@
+# EditVault CRM — Product Requirements
+
+## Original Problem Statement
+Create a pixel-perfect replica of the EditVault web app (a Video Editing Workflow Management CRM). Frontend replicates a dark teal/purple design across Dashboard, Client Management, Portal, and Video Review workflow. The application must run against a production-ready FastAPI + MongoDB backend (no mock data, no hardcoded dates).
+
+## Key User Personas
+- **Admin** — Runs the studio. Full access to clients, videos, expenses, bills, invoices, backups, account settings, and Danger Zone.
+- **Client** — Studio's customer. Logs into a personal Portal to review videos (Approve / Correction / Reject), track posted dates, view expenses and invoices.
+
+## Core Features (Implemented)
+- JWT-based auth (admin + client roles). No demo accounts, only manually created ones.
+- Admin: Dashboard, Clients CRUD (with per-client credentials), Video Reviews, Expenses, Bills/Invoices, Account Settings, Backups (JSON/CSV).
+- Client: Portal home with For-Review / Approved / Expenses / Invoices tabs, correction workflow, posted-date locking.
+- File uploads for review iterations (multipart -> `/api/uploads`, served from `/uploads/`).
+- Correction notes threading (both roles can add via `POST /api/videos/{id}/corrections`).
+- Company logo, per-client logo, invoice numbering, generated invoice pages.
+- Danger Zone: **Clear all data** (POST `/api/maintenance/clear_all`, requires phrase confirmation).
+
+## Architecture
+- **Backend:** FastAPI + Motor (async MongoDB), JWT (HS256), bcrypt via passlib, single-file `/app/backend/server.py` (~1060 lines).
+- **Frontend:** React 19 + Tailwind + Shadcn UI + Axios. `/app/frontend/src/lib/store.js` acts as a light API-backed cache with mutable arrays + `useStoreVersion()` for reactivity.
+- **DB:** Local MongoDB in sandbox. Deployment target = MongoDB Atlas (user's `.env`).
+
+## Key Endpoints
+- `POST /api/login`, `GET /api/me`
+- `GET/POST/PUT/DELETE /api/clients`, `/api/clients/{id}/move`
+- `GET/POST/PUT/DELETE /api/videos` + `POST /api/videos/{id}/corrections`
+- `GET/POST/PUT/DELETE /api/expenses`
+- `GET/POST/PUT/DELETE /api/bills`
+- `GET/POST/PUT/DELETE /api/admins`
+- `GET/POST /api/categories`
+- `GET/PUT /api/settings/company`
+- `POST /api/uploads`
+- `POST /api/maintenance/clear_all`
+
+## Data Models
+- `users`: `{id, username, password_hash, password_version, role, full_name}`
+- `clients`: `{id, name, username, password_hash, password_version, phone, email, monthlyFee, active, logo_url, order}`
+- `videos`: `{id, client_id, name, category, duration, version, editor_status, client_status, posted_date, amount, year, month, corrections[], file_url, file_name, client_locked}`
+- `expenses`: `{id, client_id, date, description, amount, status, year, month}`
+- `bills`: `{id, client_id, invoice_no, year, month, subtotal, discount, tax, total_amount, status, generated_at}`
+- `settings`: `{type:'company', ...}`
+- `activity`: `{who, what, target, note, at}`
+
+## Changelog
+- **2026-07-02** — Handoff bug-fix pass:
+  - Fixed Client Portal blank screen (ClientHome.jsx referenced undefined `videos/expenses/bills`).
+  - Rewired all local-mutation flows to use API helpers: `AccountSettings.MyCredentials`, `AdminsTab`, `PromoteClient`, `CompanyTab`, `ClientLogosTab`, and `ClientDetail.AccessTab`.
+  - Rendered the `ClearAllDataPanel` (Danger Zone) inside Account Settings > Backup tab.
+  - Client-portal video actions (Approve/Correction/Reject/Posted-date) now use direct API calls instead of local mutation.
+  - Backend regression: 24/24 pytest cases passing (see `/app/backend/tests/backend_test.py`).
+- **Previous** — Migrated from `mock.js` (localStorage) to full MongoDB + FastAPI. JWT auth implemented. All 36 backend endpoints tested green pre-migration.
+
+## Prioritized Backlog
+
+### P1 — Deployment Prep
+- User needs to swap `MONGO_URL` in `/app/backend/.env` to their Atlas string on their Synology NAS. Atlas TLS is blocked in the Emergent sandbox, so local Mongo is used here.
+
+### P2 — Code Health (optional refactor)
+- Split `server.py` (~1060 LOC) into routers (`routes/auth.py`, `routes/clients.py`, etc.) + Pydantic models module.
+- Add `data-testid` attributes to New Client modal inputs and Access-tab Save button for cleaner E2E tests.
+- Log Danger Zone activity BEFORE wiping the `activity` collection.
+
+### P3 — Future / Nice-to-have
+- Two-factor auth for admin login.
+- Password-reset flow (currently the "Forgot Password?" link is a placeholder).
+- Bulk-import clients from CSV.
+- Email invoices directly from the app (would need Resend or similar integration).
+
+## Test Credentials
+See `/app/memory/test_credentials.md`.
+
+## Known Limitations
+- Atlas connection unavailable in sandbox (TLS handshake blocked). Only local Mongo works in this environment.
+- No test suite for the frontend beyond visual verification via the testing agent.
