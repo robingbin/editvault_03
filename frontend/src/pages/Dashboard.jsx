@@ -13,14 +13,14 @@ function StatCard({ label, value, icon: Icon, tone = 'teal' }) {
     red:    { bg: 'bg-[#1f1010]', ring: 'border-[#5b1e1e]',  iconWrap: 'bg-[#2a1414] text-[#f87171]' },
   }[tone];
   return (
-    <div className={`relative rounded-xl border ${tones.ring} ${tones.bg} p-4 overflow-hidden group hover:-translate-y-0.5 transition-transform`}>
+    <div className={`relative rounded-2xl border ${tones.ring} ${tones.bg} p-4 md:p-4 overflow-hidden group hover:-translate-y-0.5 transition-transform`}>
       <div className="flex items-start justify-between">
-        <div>
-          <div className="text-[11px] uppercase tracking-wider text-[#7c9394]">{label}</div>
-          <div className="mt-1.5 text-2xl font-semibold text-[#e6f7f6]">{value}</div>
+        <div className="min-w-0">
+          <div className="text-[10.5px] md:text-[11px] uppercase tracking-wider text-[#7c9394]">{label}</div>
+          <div className="mt-1.5 text-2xl md:text-2xl font-semibold text-[#e6f7f6] tabular-nums">{value}</div>
         </div>
-        <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${tones.iconWrap}`}>
-          <Icon className="w-4.5 h-4.5" />
+        <div className={`w-10 h-10 md:w-9 md:h-9 rounded-xl flex items-center justify-center ${tones.iconWrap} shrink-0`}>
+          <Icon className="w-5 h-5 md:w-4.5 md:h-4.5" />
         </div>
       </div>
     </div>

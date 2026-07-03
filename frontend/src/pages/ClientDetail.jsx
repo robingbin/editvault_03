@@ -4,7 +4,7 @@ import { ArrowLeft, Phone, Mail, IndianRupee, Plus, Play, Pencil, Trash2, Video,
 import StatusBadge from '../components/StatusBadge';
 import MonthYearFilter from '../components/MonthYearFilter';
 import CorrectionNotesDialog from '../components/CorrectionNotesDialog';
-import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo, apiUpdateClient, apiUpsertBill, apiUpdateBill, apiDeleteBill, apiCreateExpense, apiUpdateExpense, apiDeleteExpense } from '../lib/store';
+import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo, apiUpdateClient, apiUpsertBill, apiUpdateBill, apiDeleteBill, apiSendBill, apiCreateExpense, apiUpdateExpense, apiDeleteExpense } from '../lib/store';
 import { uploadFile, absoluteUrl, downloadUrl } from '../lib/api';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/dialog';
@@ -624,7 +624,7 @@ function BillingTab({ client, videos, expenses, bills, refresh, filter }) {
           discount: Number(form.discount) || 0,
           tax: Number(form.tax) || 0,
           total_amount: grand,
-          status: 'Pending',
+          status: 'Generated',
         });
         toast.success('Bill generated');
       }
@@ -635,13 +635,23 @@ function BillingTab({ client, videos, expenses, bills, refresh, filter }) {
   };
 
   const markPaid = async (b) => {
-    const next = b.status === 'Paid' ? 'Pending' : 'Paid';
+    const next = b.status === 'Paid' ? 'Generated' : 'Paid';
     try {
       await apiUpdateBill(b.id, { status: next });
       refresh && refresh();
       toast.success(`Marked ${next}`);
     } catch (err) {
       toast.error(err?.response?.data?.detail || 'Update failed');
+    }
+  };
+
+  const sendToClient = async (b) => {
+    try {
+      await apiSendBill(b.id);
+      refresh && refresh();
+      toast.success(b.sent_at ? 'Invoice resent to client' : 'Invoice sent to client');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Send failed');
     }
   };
   const openInvoice = (b) => navigate(`/invoice/${b.id}`);
@@ -681,10 +691,19 @@ function BillingTab({ client, videos, expenses, bills, refresh, filter }) {
                   <td className="px-4 py-3 text-right text-[#e6f7f6] tabular-nums">₹{Number(b.total_amount).toLocaleString()}</td>
                   <td className="px-4 py-3"><StatusBadge status={b.status} /></td>
                   <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-2">
-                      <button onClick={() => openInvoice(b)} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded border border-[#243334] bg-[#0f1819] text-[#5eead4] hover:bg-[#152223]"><ExternalLink className="w-3 h-3" /> Invoice</button>
-                      <button onClick={() => markPaid(b)} className={`inline-flex items-center gap-1 text-xs px-2 py-1 rounded border ${b.status === 'Paid' ? 'border-[#5c4711] bg-[#241d0f] text-[#fbbf24]' : 'border-[#1e5a3d] bg-[#0e2a1e] text-[#4ade80]'} hover:opacity-90`}>
-                        <Check className="w-3 h-3" /> {b.status === 'Paid' ? 'Mark Pending' : 'Mark Paid'}
+                    <div className="flex items-center justify-end gap-2 flex-wrap">
+                      <button onClick={() => openInvoice(b)} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded border border-[#243334] bg-[#0f1819] text-[#5eead4] hover:bg-[#152223]" data-testid={`invoice-open-${b.id}`}><ExternalLink className="w-3 h-3" /> Invoice</button>
+                      {b.status !== 'Paid' && (
+                        <button
+                          onClick={() => sendToClient(b)}
+                          className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded border border-[#1d5b62] bg-[#0f2429] text-[#5eead4] hover:bg-[#132e34]"
+                          data-testid={`bill-send-${b.id}`}
+                        >
+                          <Upload className="w-3 h-3" /> {b.sent_at ? 'Resend' : 'Send to Client'}
+                        </button>
+                      )}
+                      <button onClick={() => markPaid(b)} className={`inline-flex items-center gap-1 text-xs px-2 py-1 rounded border ${b.status === 'Paid' ? 'border-[#5c4711] bg-[#241d0f] text-[#fbbf24]' : 'border-[#1e5a3d] bg-[#0e2a1e] text-[#4ade80]'} hover:opacity-90`} data-testid={`bill-mark-paid-${b.id}`}>
+                        <Check className="w-3 h-3" /> {b.status === 'Paid' ? 'Mark Unpaid' : 'Mark Paid'}
                       </button>
                     </div>
                   </td>

@@ -63,8 +63,10 @@ export default function ClientHome() {
   const billsList    = useMemo(() => bills.filter((b) => inMonth(b.year, b.month)),    [filter, tick, inMonth]);
 
   const totals = useMemo(() => {
-    const billed = billsList.reduce((a, b) => a + Number(b.total_amount || 0), 0);
-    const paid   = billsList.filter((b) => b.status === 'Paid').reduce((a, b) => a + Number(b.total_amount || 0), 0);
+    // Client only sees invoices that have been shared with them.
+    const sharedBills = billsList.filter((b) => ['Sent To Client', 'Viewed', 'Paid'].includes(b.status));
+    const billed = sharedBills.reduce((a, b) => a + Number(b.total_amount || 0), 0);
+    const paid   = sharedBills.filter((b) => b.status === 'Paid').reduce((a, b) => a + Number(b.total_amount || 0), 0);
     return { billed, paid, due: Math.max(0, billed - paid) };
   }, [billsList]);
 
@@ -431,11 +433,13 @@ function BillableItemsTable({ items, earned, totals }) {
 
 function InvoicesTable({ bills }) {
   const navigate = useNavigate();
+  const visible = bills.filter((b) => ['Sent To Client', 'Viewed', 'Paid'].includes(b.status));
   return (
     <div className="bg-[#0a1112] border border-[#152223] rounded-xl overflow-hidden">
       <div className="px-5 py-4 border-b border-[#152223] flex items-center gap-2">
         <ReceiptText className="w-4 h-4 text-[#5eead4]" />
         <h3 className="text-base font-semibold text-[#e6f7f6]">Invoices</h3>
+        <span className="ml-auto text-[11px] text-[#6b8788]">Invoices appear here once shared by the studio</span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -443,20 +447,20 @@ function InvoicesTable({ bills }) {
             <tr>
               <th className="text-left px-4 py-3 font-medium">Invoice #</th>
               <th className="text-left px-4 py-3 font-medium">Period</th>
-              <th className="text-left px-4 py-3 font-medium">Generated</th>
+              <th className="text-left px-4 py-3 font-medium">Sent</th>
               <th className="text-right px-4 py-3 font-medium">Total</th>
               <th className="text-left px-4 py-3 font-medium">Status</th>
               <th className="text-right px-4 py-3 font-medium">Invoice</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#152223]">
-            {bills.length === 0 ? (
+            {visible.length === 0 ? (
               <tr><td colSpan={6} className="px-4 py-10 text-center text-[#6b8788]">No invoices yet.</td></tr>
-            ) : bills.map((b) => (
+            ) : visible.map((b) => (
               <tr key={b.id} className="ev-row">
                 <td className="px-4 py-3 text-[#e6f7f6] font-mono">{b.invoice_no || b.id}</td>
                 <td className="px-4 py-3 text-[#e6f7f6]">{MONTH_LABEL[b.month-1]} {b.year}</td>
-                <td className="px-4 py-3 text-[#a8bcbd]">{b.generated_at}</td>
+                <td className="px-4 py-3 text-[#a8bcbd]">{b.sent_at ? new Date(b.sent_at).toLocaleDateString() : '—'}</td>
                 <td className="px-4 py-3 text-right text-[#e6f7f6] tabular-nums">₹{Number(b.total_amount).toLocaleString()}</td>
                 <td className="px-4 py-3"><StatusBadge status={b.status} /></td>
                 <td className="px-4 py-3 text-right">

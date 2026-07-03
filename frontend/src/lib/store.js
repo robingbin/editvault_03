@@ -294,6 +294,26 @@ export async function apiDeleteBill(id) {
   bumpVersion();
 }
 
+export async function apiSendBill(id) {
+  const res = await http.post(`/bills/${id}/send`);
+  const doc = res.data;
+  const i = bills.findIndex((b) => b.id === id);
+  if (i >= 0) bills[i] = doc;
+  bumpVersion();
+  return doc;
+}
+
+export async function apiMarkBillViewed(id) {
+  try {
+    const res = await http.post(`/bills/${id}/view`);
+    const doc = res.data;
+    const i = bills.findIndex((b) => b.id === id);
+    if (i >= 0) bills[i] = doc;
+    bumpVersion();
+    return doc;
+  } catch (_) { /* silent — never break invoice display */ return null; }
+}
+
 // ---------------------------------------------------------------------------
 // Mutations — admins & settings
 // ---------------------------------------------------------------------------

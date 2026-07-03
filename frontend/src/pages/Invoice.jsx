@@ -1,15 +1,25 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Printer, ArrowLeft } from 'lucide-react';
-import { bills, expenses as ALL_EXPENSES, getClientById, getVideosByClient, settings, MONTH_LABEL } from '../lib/store';
+import { bills, expenses as ALL_EXPENSES, getClientById, getVideosByClient, settings, MONTH_LABEL, apiMarkBillViewed } from '../lib/store';
+import { useAuth } from '../context/AuthContext';
 
 export default function Invoice() {
   const { billId } = useParams();
   const navigate = useNavigate();
+  const { profile } = useAuth();
 
   const bill = bills.find((b) => b.id === billId);
   const client = bill ? getClientById(bill.client_id) : null;
   const company = settings.company;
+
+  // Auto-mark as Viewed the first time a client opens their invoice.
+  useEffect(() => {
+    if (!bill || profile?.role !== 'client') return;
+    if (bill.status === 'Sent To Client') {
+      apiMarkBillViewed(bill.id);
+    }
+  }, [bill, profile?.role]);
 
   // Billable items = Approved / Posted videos + manual expenses in the bill's month/year
   const items = useMemo(() => {

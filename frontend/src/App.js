@@ -17,6 +17,7 @@ import ClientPortalDetail from './pages/ClientPortalDetail';
 import ClientHome from './pages/ClientHome';
 import AccountSettings from './pages/AccountSettings';
 import Invoice from './pages/Invoice';
+import Profile from './pages/Profile';
 import NotFound from './pages/NotFound';
 
 function RootRedirect() {
@@ -77,6 +78,18 @@ function App() {
             }
           >
             <Route index element={<ClientHome />} />
+          </Route>
+
+          {/* Shared /profile route (both roles) */}
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Profile />} />
           </Route>
 
           <Route path="*" element={<NotFound />} />

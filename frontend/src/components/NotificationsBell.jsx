@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck, Trash2 } from 'lucide-react';
 import { activityLog } from '../lib/store';
 
@@ -19,28 +20,26 @@ function saveState(state) {
 }
 
 export default function NotificationsBell() {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [state, setState] = useState(loadState);
 
   const visible = useMemo(
     () => activityLog.filter((a) => !state.hiddenIds.includes(a.id)),
-    [state.hiddenIds, activityLog.length]  // eslint-disable-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.hiddenIds, activityLog.length]
   );
   const readSet = useMemo(() => new Set(state.readIds), [state.readIds]);
   const unread = visible.filter((a) => !readSet.has(a.id)).length;
 
   useEffect(() => { saveState(state); }, [state]);
 
-  // Opening the panel marks everything currently visible as read.
+  const markRead = (id) => setState((s) =>
+    readSet.has(id) ? s : { ...s, readIds: Array.from(new Set([...s.readIds, id])) }
+  );
+
   const toggleOpen = () => {
-    setOpen((prev) => {
-      const next = !prev;
-      if (next && unread > 0) {
-        const ids = visible.map((a) => a.id);
-        setState((s) => ({ ...s, readIds: Array.from(new Set([...s.readIds, ...ids])) }));
-      }
-      return next;
-    });
+    setOpen((prev) => !prev);
   };
 
   const markAllRead = () => {
@@ -49,9 +48,19 @@ export default function NotificationsBell() {
   };
 
   const clearAll = () => {
-    // Hide from UI only — the activity log itself is preserved on the backend.
     const ids = visible.map((a) => a.id);
     setState((s) => ({ ...s, hiddenIds: Array.from(new Set([...s.hiddenIds, ...ids])) }));
+  };
+
+  const openTarget = (a) => {
+    markRead(a.id);
+    setOpen(false);
+    if (a.target_type === 'invoice' && a.target_id) {
+      navigate(`/invoice/${a.target_id}`);
+    } else if (a.target_type === 'video' && a.target_id) {
+      // Portal has no per-video route yet — take user to their dashboard where the item lives.
+      navigate('/portal');
+    }
   };
 
   return (
@@ -97,14 +106,26 @@ export default function NotificationsBell() {
             <div className="max-h-80 overflow-y-auto">
               {visible.length === 0 ? (
                 <div className="px-4 py-10 text-center text-[#6b8788] text-sm">No notifications.</div>
-              ) : visible.map((a) => (
-                <div key={a.id} className="px-4 py-3 border-b border-[#152223] last:border-b-0 hover:bg-[#101a1b]">
-                  <div className="text-[13px] text-[#e6f7f6]">
-                    <span className="text-[#5eead4]">{a.actor}</span> {a.action} <span className="text-[#a8bcbd]">&ldquo;{a.target}&rdquo;</span>
-                  </div>
-                  <div className="text-[11px] text-[#6b8788] mt-0.5">{a.client} · {new Date(a.at).toLocaleString()}</div>
-                </div>
-              ))}
+              ) : visible.map((a) => {
+                const isRead = readSet.has(a.id);
+                const canOpen = a.target_type && a.target_id;
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => (canOpen ? openTarget(a) : markRead(a.id))}
+                    className={`w-full text-left px-4 py-3 border-b border-[#152223] last:border-b-0 hover:bg-[#101a1b] flex gap-3 items-start ${canOpen ? 'cursor-pointer' : 'cursor-default'}`}
+                  >
+                    <span className={`mt-1.5 inline-block w-2 h-2 rounded-full shrink-0 ${isRead ? 'bg-transparent' : 'bg-[#2dd4bf]'}`} />
+                    <div className="min-w-0 flex-1">
+                      <div className={`text-[13px] ${isRead ? 'text-[#a8bcbd]' : 'text-[#e6f7f6]'}`}>
+                        <span className="text-[#5eead4]">{a.actor}</span> {a.action} <span className="text-[#a8bcbd]">&ldquo;{a.target}&rdquo;</span>
+                      </div>
+                      <div className="text-[11px] text-[#6b8788] mt-0.5">{a.client || '—'} · {new Date(a.at).toLocaleString()}</div>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </>

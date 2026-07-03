@@ -299,6 +299,9 @@ class ExpensePatch(BaseModel):
     category: Optional[str] = None
 
 
+BillStatus = Literal["Draft", "Generated", "Sent To Client", "Viewed", "Paid", "Pending"]
+
+
 class BillIn(BaseModel):
     client_id: str
     year: int
@@ -307,7 +310,7 @@ class BillIn(BaseModel):
     discount: float = 0
     tax: float = 0
     total_amount: Optional[float] = None
-    status: Literal["Paid", "Pending"] = "Pending"
+    status: BillStatus = "Generated"
 
 
 class BillPatch(BaseModel):
@@ -316,7 +319,10 @@ class BillPatch(BaseModel):
     discount: Optional[float] = None
     tax: Optional[float] = None
     total_amount: Optional[float] = None
-    status: Optional[Literal["Paid", "Pending"]] = None
+    status: Optional[BillStatus] = None
+    sent_at: Optional[str] = None
+    viewed_at: Optional[str] = None
+    paid_at: Optional[str] = None
 
 
 class SettingsPatch(BaseModel):
@@ -836,6 +842,59 @@ async def delete_bill(bill_id: str, admin: Dict[str, Any] = Depends(require_admi
     return {"ok": "true"}
 
 
+@api.post("/bills/{bill_id}/send")
+async def send_bill(bill_id: str, admin: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    doc = await db.bills.find_one({"id": bill_id})
+    if not doc:
+        raise HTTPException(404, "Not found")
+    now = _now().isoformat()
+    resend = doc.get("status") in ("Sent To Client", "Viewed", "Paid")
+    await db.bills.update_one(
+        {"id": bill_id},
+        {"$set": {"status": "Sent To Client", "sent_at": now, "updated_at": now}},
+    )
+    fresh = await db.bills.find_one({"id": bill_id})
+    client = await db.clients.find_one({"id": doc["client_id"]}) or {}
+    await _log_activity(
+        "Admin",
+        "Resent invoice" if resend else "Sent invoice",
+        fresh.get("invoice_no", bill_id),
+        client.get("name", ""),
+        target_type="invoice",
+        target_id=bill_id,
+    )
+    return _bill_public(fresh)
+
+
+@api.post("/bills/{bill_id}/view")
+async def mark_bill_viewed(bill_id: str, user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    """Marks a bill as Viewed. Called automatically by the client portal the
+    first time a client opens an invoice. Idempotent for other statuses."""
+    doc = await db.bills.find_one({"id": bill_id})
+    if not doc:
+        raise HTTPException(404, "Not found")
+    if user["role"] == "client" and doc["client_id"] != user["id"]:
+        raise HTTPException(403, "Forbidden")
+    # Only promote from Sent To Client -> Viewed. Never regress from Paid.
+    if doc.get("status") == "Sent To Client":
+        now = _now().isoformat()
+        await db.bills.update_one(
+            {"id": bill_id},
+            {"$set": {"status": "Viewed", "viewed_at": now, "updated_at": now}},
+        )
+        client = await db.clients.find_one({"id": doc["client_id"]}) or {}
+        await _log_activity(
+            client.get("name", "Client"),
+            "Viewed invoice",
+            doc.get("invoice_no", bill_id),
+            client.get("name", ""),
+            target_type="invoice",
+            target_id=bill_id,
+        )
+    fresh = await db.bills.find_one({"id": bill_id})
+    return _bill_public(fresh)
+
+
 # ---------------------------------------------------------------------------
 # Company settings
 # ---------------------------------------------------------------------------
@@ -966,22 +1025,39 @@ async def add_category(body: CategoryIn, admin: Dict[str, Any] = Depends(require
 # ---------------------------------------------------------------------------
 # Activity log
 # ---------------------------------------------------------------------------
-async def _log_activity(actor: str, action: str, target: str, client_name: str) -> None:
-    await db.activity.insert_one(
-        {
-            "id": _uid("a"),
-            "at": _now().isoformat(),
-            "actor": actor,
-            "action": action,
-            "target": target,
-            "client": client_name,
-        }
-    )
+async def _log_activity(
+    actor: str,
+    action: str,
+    target: str,
+    client_name: str,
+    *,
+    target_type: Optional[str] = None,
+    target_id: Optional[str] = None,
+) -> None:
+    entry = {
+        "id": _uid("a"),
+        "at": _now().isoformat(),
+        "actor": actor,
+        "action": action,
+        "target": target,
+        "client": client_name,
+    }
+    if target_type:
+        entry["target_type"] = target_type
+    if target_id:
+        entry["target_id"] = target_id
+    await db.activity.insert_one(entry)
 
 
 @api.get("/activity")
-async def list_activity(limit: int = 50, admin: Dict[str, Any] = Depends(require_admin)) -> List[Dict[str, Any]]:
-    docs = await db.activity.find().sort("at", -1).limit(min(limit, 200)).to_list(200)
+async def list_activity(limit: int = 50, user: Dict[str, Any] = Depends(get_current_user)) -> List[Dict[str, Any]]:
+    q: Dict[str, Any] = {}
+    if user["role"] == "client":
+        # Clients see only entries related to their own resources
+        client_doc = await db.clients.find_one({"id": user["id"]})
+        if client_doc:
+            q = {"client": client_doc.get("name", "")}
+    docs = await db.activity.find(q).sort("at", -1).limit(min(limit, 200)).to_list(200)
     return [_strip_mongo(d) for d in docs]
 
 
