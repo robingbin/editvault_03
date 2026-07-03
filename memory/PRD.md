@@ -43,6 +43,17 @@ Create a pixel-perfect replica of the EditVault web app (a Video Editing Workflo
 - `activity`: `{who, what, target, note, at}`
 
 ## Changelog
+- **2026-07-03 (Phase 2)** — Invoice workflow + Mobile UX:
+  - **Invoice statuses** expanded to Draft → **Generated** → **Sent To Client** → **Viewed** → **Paid**. Backend endpoints `POST /api/bills/{id}/send` and `POST /api/bills/{id}/view` added. Client's `/api/bills/{id}/view` is idempotent, forbidden across clients (403), and never regresses status.
+  - **Admin Billing tab**: New "Send to Client" / "Resend" button per bill (auto-labels based on `sent_at`).
+  - **Client Portal Invoices tab**: Filters to only show Sent / Viewed / Paid bills (Draft & Generated hidden). Sent date column added. Auto-marks a bill Viewed the first time a client opens its invoice page.
+  - **Notifications**: Backend `_log_activity` now accepts `target_type` + `target_id`. NotificationsBell items are clickable and route to the invoice/video. Unread badge tracks per-notification read state; Mark All Read + Clear.
+  - **Mobile UX**: Sticky mobile header with hamburger + EditVault logo/name + notifications bell + profile initial. Slide-in mobile drawer with nav + user card + red Log out button. Bottom nav (Dashboard, Clients/Preview, Profile) with active-state highlighting.
+  - **Logout**: Confirmation dialog on both mobile drawer and Profile page. Confirm signs out and redirects to /login. Desktop logout in sidebar still unchanged.
+  - **Profile page** (`/profile`): shared across roles. Shows avatar, role, quick links to Account Settings (admin), and Log out button.
+  - **Dashboard cards**: Larger touch targets on mobile (rounded-2xl + slightly bigger icon wraps) while keeping desktop identical.
+  - **Regression**: 24/24 existing backend tests still pass; new `test_phase2_bills.py` adds 13/13 tests all green.
+
 - **2026-07-03** — Phase 1 of v3.1 enhancement request:
   - **Object storage migration**: uploads now go through Emergent object storage (self-hosted NAS fallback preserved).
   - **#1 + #5**: Admin's Expenses tab rebuilt as two-section layout — auto video items + manual additional expenses (Travel / Courier / Voice Over / Stock Footage / Miscellaneous / Other). Generate Bill button removed from Expenses tab (belongs on Billing tab). BillingTab auto-sum now includes manual expenses. Invoice.jsx line items now include manual expenses as extra rows.
