@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Printer, ArrowLeft } from 'lucide-react';
-import { bills, getClientById, getVideosByClient, settings, MONTH_LABEL } from '../lib/store';
+import { bills, expenses as ALL_EXPENSES, getClientById, getVideosByClient, settings, MONTH_LABEL } from '../lib/store';
 
 export default function Invoice() {
   const { billId } = useParams();
@@ -11,10 +11,10 @@ export default function Invoice() {
   const client = bill ? getClientById(bill.client_id) : null;
   const company = settings.company;
 
-  // Billable items = Approved + Locked videos in the bill's month/year
+  // Billable items = Approved / Posted videos + manual expenses in the bill's month/year
   const items = useMemo(() => {
     if (!bill || !client) return [];
-    return getVideosByClient(client.id)
+    const videos = getVideosByClient(client.id)
       .filter((v) => v.year === bill.year && v.month === bill.month && ['Approved', 'Posted'].includes(v.client_status))
       .map((v) => ({
         id: v.id,
@@ -24,6 +24,17 @@ export default function Invoice() {
         version: v.version,
         amount: Number(v.amount || 0),
       }));
+    const manual = ALL_EXPENSES
+      .filter((e) => e.client_id === client.id && e.year === bill.year && e.month === bill.month)
+      .map((e) => ({
+        id: e.id,
+        file_name: e.description || 'Expense',
+        category: e.category || 'Miscellaneous',
+        duration: '—',
+        version: '—',
+        amount: Number(e.amount || 0),
+      }));
+    return [...videos, ...manual];
   }, [bill, client]);
 
   if (!bill || !client) {

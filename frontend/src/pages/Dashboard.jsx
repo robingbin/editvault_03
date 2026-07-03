@@ -112,7 +112,7 @@ export default function Dashboard() {
             onClick={() => navigate('/admin/portal')}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#2b2a55] bg-[#12122a] text-[#a8a5ff] hover:bg-[#181840] text-sm font-medium transition-colors"
           >
-            Client Portal <ArrowRight className="w-4 h-4" />
+            Client Page <ArrowRight className="w-4 h-4" />
           </button>
           <button
             onClick={() => navigate('/admin/clients')}

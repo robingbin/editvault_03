@@ -4,7 +4,7 @@ import { ArrowLeft, Phone, Mail, IndianRupee, Plus, Play, Pencil, Trash2, Video,
 import StatusBadge from '../components/StatusBadge';
 import MonthYearFilter from '../components/MonthYearFilter';
 import CorrectionNotesDialog from '../components/CorrectionNotesDialog';
-import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo, apiUpdateClient, apiUpsertBill, apiUpdateBill, apiDeleteBill } from '../lib/store';
+import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo, apiUpdateClient, apiUpsertBill, apiUpdateBill, apiDeleteBill, apiCreateExpense, apiUpdateExpense, apiDeleteExpense } from '../lib/store';
 import { uploadFile, absoluteUrl, downloadUrl } from '../lib/api';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/dialog';
@@ -89,7 +89,7 @@ export default function ClientDetail() {
       </div>
 
       {tab === 'videos'   && <VideosTab   client={client} videos={vList} refresh={refresh} filter={filter} />}
-      {tab === 'expenses' && <ExpensesTab client={client} videos={vList} bills={bList} totals={totals} refresh={refresh} filter={filter} />}
+      {tab === 'expenses' && <ExpensesTab client={client} videos={vList} expenses={eList} bills={bList} totals={totals} refresh={refresh} filter={filter} />}
       {tab === 'billing'  && <BillingTab  client={client} videos={vList} expenses={eList} bills={bList} refresh={refresh} filter={filter} />}
       {tab === 'access'   && <AccessTab   client={client} refresh={refresh} />}
     </div>
@@ -384,8 +384,9 @@ function FieldWrap({ label, children, full }) {
 }
 
 /* -------------------------- EXPENSES TAB -------------------------- */
-function ExpensesTab({ client, videos, bills, totals, refresh, filter }) {
-  const navigate = useNavigate();
+const EXPENSE_CATEGORIES = ['Travel', 'Courier', 'Voice Over', 'Stock Footage', 'Miscellaneous', 'Other'];
+
+function ExpensesTab({ client, videos, expenses, bills, totals, refresh, filter }) {
   // Auto-generated billable items = Approved + Posted videos for the selected month.
   const items = useMemo(() => videos
     .filter((v) => ['Approved', 'Posted'].includes(v.client_status))
@@ -398,63 +399,86 @@ function ExpensesTab({ client, videos, bills, totals, refresh, filter }) {
       amount: Number(v.amount || 0),
       status: v.client_status,
     })), [videos]);
-  const earned = items.reduce((a, it) => a + it.amount, 0);
+  const editingEarned = items.reduce((a, it) => a + it.amount, 0);
+  const manualTotal = expenses.reduce((a, e) => a + Number(e.amount || 0), 0);
+  const totalSpend = editingEarned + manualTotal;
 
   const [year, month] = [filter.year, filter.month === 0 ? new Date().getMonth() + 1 : filter.month];
-  const existing = bills.find((b) => b.year === year && b.month === month);
 
-  const generate = async () => {
-    if (items.length === 0) {
-      toast.error('No approved items to bill for this month');
-      return;
-    }
+  // Add-expense dialog
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({
+    date: new Date().toISOString().slice(0, 10),
+    category: 'Miscellaneous',
+    description: '',
+    amount: 0,
+    status: 'Unpaid',
+  });
+
+  const addExpense = async () => {
+    if (!form.description.trim()) return toast.error('Description required');
+    if (!form.amount || Number(form.amount) <= 0) return toast.error('Amount must be greater than 0');
+    const d = new Date(form.date);
     try {
-      if (existing) {
-        await apiUpdateBill(existing.id, {
-          subtotal: earned,
-          discount: existing.discount || 0,
-          tax: existing.tax || 0,
-          total_amount: Math.max(0, earned - Number(existing.discount || 0) + Number(existing.tax || 0)),
-        });
-        toast.success('Bill refreshed with latest items');
-        refresh && refresh();
-        navigate(`/invoice/${existing.id}`);
-      } else {
-        const created = await apiUpsertBill({
-          client_id: client.id,
-          year, month,
-          subtotal: earned,
-          discount: 0,
-          tax: 0,
-          total_amount: earned,
-          status: 'Pending',
-        });
-        toast.success('Bill generated');
-        refresh && refresh();
-        if (created && created.id) navigate(`/invoice/${created.id}`);
-      }
+      await apiCreateExpense({
+        client_id: client.id,
+        date: form.date,
+        description: form.description.trim(),
+        amount: Number(form.amount) || 0,
+        status: form.status,
+        year: d.getFullYear(),
+        month: d.getMonth() + 1,
+        category: form.category,
+      });
+      setForm({ date: new Date().toISOString().slice(0, 10), category: 'Miscellaneous', description: '', amount: 0, status: 'Unpaid' });
+      setOpen(false); refresh && refresh();
+      toast.success('Expense added');
     } catch (err) {
       toast.error(err?.response?.data?.detail || 'Save failed');
+    }
+  };
+
+  const toggleStatus = async (e) => {
+    try {
+      await apiUpdateExpense(e.id, { status: e.status === 'Paid' ? 'Unpaid' : 'Paid' });
+      refresh && refresh();
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Update failed');
+    }
+  };
+  const removeExpense = async (e) => {
+    try {
+      await apiDeleteExpense(e.id);
+      refresh && refresh();
+      toast.success('Expense removed');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Delete failed');
     }
   };
 
   return (
     <>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatMini label="Earned"      value={`₹${earned.toLocaleString()}`}          tone="teal" />
+        <StatMini label="Earned"      value={`₹${totalSpend.toLocaleString()}`}      tone="teal" />
         <StatMini label="Billed"      value={`₹${totals.billed.toLocaleString()}`} />
         <StatMini label="Paid"        value={`₹${totals.paid.toLocaleString()}`}     tone="green" />
         <StatMini label="Outstanding" value={`₹${totals.outstanding.toLocaleString()}`} tone="amber" />
       </div>
 
       <div className="flex flex-wrap items-center gap-2 justify-end">
-        <div className="text-[12px] text-[#6b8788] mr-auto">Auto-generated from Approved &amp; Posted videos for {MONTH_LABEL[month] || ''} {year}.</div>
-        <button onClick={generate} disabled={items.length === 0} className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] disabled:opacity-40 disabled:cursor-not-allowed text-[#062626] text-sm font-semibold">
-          <ReceiptText className="w-4 h-4" /> {existing ? 'Update & Open Bill' : 'Generate Bill'}
+        <div className="text-[12px] text-[#6b8788] mr-auto">Auto-generated video items + manual expenses for {MONTH_LABEL[month] || ''} {year}. Use the Billing tab to generate a bill.</div>
+        <button data-testid="expense-add-btn" onClick={() => setOpen(true)} className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] text-[#062626] text-sm font-semibold">
+          <Plus className="w-4 h-4" /> Add Expense
         </button>
       </div>
 
+      {/* Auto video items */}
       <div className="bg-[#0a1112] border border-[#152223] rounded-xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#152223] flex items-center gap-2 text-sm">
+          <Video className="w-4 h-4 text-[#5eead4]" />
+          <span className="font-semibold text-[#e6f7f6]">Editing Charges</span>
+          <span className="text-[11px] text-[#6b8788] ml-auto">Approved &amp; Posted videos · auto</span>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-[#0d1516] text-[11px] uppercase tracking-wider text-[#6b8788]">
@@ -469,7 +493,7 @@ function ExpensesTab({ client, videos, bills, totals, refresh, filter }) {
             </thead>
             <tbody className="divide-y divide-[#152223]">
               {items.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-10 text-center text-[#6b8788]">No approved items yet this month.</td></tr>
+                <tr><td colSpan={6} className="px-4 py-8 text-center text-[#6b8788]">No approved video items yet this month.</td></tr>
               ) : items.map((it, idx) => (
                 <tr key={it.id} className="ev-row">
                   <td className="px-4 py-3 text-[#7c9394] tabular-nums">{idx + 1}</td>
@@ -480,16 +504,84 @@ function ExpensesTab({ client, videos, bills, totals, refresh, filter }) {
                   <td className="px-4 py-3 text-right text-[#e6f7f6] tabular-nums">₹{it.amount.toLocaleString()}</td>
                 </tr>
               ))}
-              {items.length > 0 && (
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Manual expenses */}
+      <div className="bg-[#0a1112] border border-[#152223] rounded-xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#152223] flex items-center gap-2 text-sm">
+          <Wallet className="w-4 h-4 text-[#fbbf24]" />
+          <span className="font-semibold text-[#e6f7f6]">Additional Expenses</span>
+          <span className="text-[11px] text-[#6b8788] ml-auto">Manual · included in bill</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-[#0d1516] text-[11px] uppercase tracking-wider text-[#6b8788]">
+              <tr>
+                <th className="text-left px-4 py-3 font-medium w-28">Date</th>
+                <th className="text-left px-4 py-3 font-medium w-36">Category</th>
+                <th className="text-left px-4 py-3 font-medium">Description</th>
+                <th className="text-right px-4 py-3 font-medium w-32">Amount</th>
+                <th className="text-left px-4 py-3 font-medium w-24">Status</th>
+                <th className="px-4 py-3 font-medium w-16" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#152223]">
+              {expenses.length === 0 ? (
+                <tr><td colSpan={6} className="px-4 py-8 text-center text-[#6b8788]">No additional expenses.</td></tr>
+              ) : expenses.map((e) => (
+                <tr key={e.id} className="ev-row">
+                  <td className="px-4 py-3 text-[#a8bcbd] tabular-nums">{e.date}</td>
+                  <td className="px-4 py-3 text-[#a8bcbd]">{e.category || 'Miscellaneous'}</td>
+                  <td className="px-4 py-3 text-[#e6f7f6]">{e.description}</td>
+                  <td className="px-4 py-3 text-right text-[#e6f7f6] tabular-nums">₹{Number(e.amount).toLocaleString()}</td>
+                  <td className="px-4 py-3"><StatusBadge status={e.status} /></td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <button onClick={() => toggleStatus(e)} title="Toggle Paid/Unpaid" className="p-1.5 rounded-md text-[#5eead4] hover:bg-[#0f2020]"><Check className="w-4 h-4" /></button>
+                      <button onClick={() => removeExpense(e)} title="Delete" className="p-1.5 rounded-md text-[#f87171] hover:bg-[#2a1414]"><Trash2 className="w-4 h-4" /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {(items.length > 0 || expenses.length > 0) && (
                 <tr className="bg-[#0d1516]">
-                  <td className="px-4 py-3 font-semibold text-[#5eead4]" colSpan={5}>Total Earned</td>
-                  <td className="px-4 py-3 text-right font-semibold text-[#5eead4] tabular-nums">₹{earned.toLocaleString()}</td>
+                  <td className="px-4 py-3 font-semibold text-[#5eead4]" colSpan={3}>Total Spend (Editing + Additional)</td>
+                  <td className="px-4 py-3 text-right font-semibold text-[#5eead4] tabular-nums" colSpan={3}>₹{totalSpend.toLocaleString()}</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
       </div>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="bg-[#0a1112] border border-[#243334] text-[#e6f7f6]">
+          <DialogHeader><DialogTitle>New Expense</DialogTitle></DialogHeader>
+          <div className="grid grid-cols-2 gap-3">
+            <FieldWrap label="Date"><input type="date" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" /></FieldWrap>
+            <FieldWrap label="Category">
+              <select value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm">
+                {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </FieldWrap>
+            <FieldWrap label="Description" full><input data-testid="expense-desc-input" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" placeholder="e.g. Cab to shoot location" /></FieldWrap>
+            <FieldWrap label="Amount (₹)"><input type="number" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" /></FieldWrap>
+            <FieldWrap label="Status">
+              <select value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm">
+                <option value="Unpaid">Unpaid</option>
+                <option value="Paid">Paid</option>
+              </select>
+            </FieldWrap>
+          </div>
+          <DialogFooter>
+            <button onClick={() => setOpen(false)} className="px-3.5 py-2 rounded-lg border border-[#243334] bg-[#0f1819] text-sm text-[#a8bcbd] hover:bg-[#152223]">Cancel</button>
+            <button data-testid="expense-save-btn" onClick={addExpense} className="px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] text-[#062626] text-sm font-semibold">Save</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -499,11 +591,13 @@ function BillingTab({ client, videos, expenses, bills, refresh, filter }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const autoSum = useMemo(() => {
-    // Approved (or Posted, which is a later stage of Approved) videos are billable.
-    return videos
+    // Approved (or Posted) videos are billable + manual expenses for the month.
+    const videoTotal = videos
       .filter((v) => ['Approved', 'Posted'].includes(v.client_status))
       .reduce((a, v) => a + Number(v.amount || 0), 0);
-  }, [videos]);
+    const expenseTotal = (expenses || []).reduce((a, e) => a + Number(e.amount || 0), 0);
+    return videoTotal + expenseTotal;
+  }, [videos, expenses]);
 
   const [form, setForm] = useState({ subtotal: autoSum, discount: 0, tax: 0 });
   React.useEffect(() => { setForm((f) => ({ ...f, subtotal: autoSum })); }, [autoSum]);
@@ -641,53 +735,132 @@ function BillingTab({ client, videos, expenses, bills, refresh, filter }) {
 
 /* -------------------------- ACCESS TAB -------------------------- */
 function AccessTab({ client, refresh }) {
-  const [form, setForm] = useState({ username: client.username || '', password: '' });
+  const [form, setForm] = useState({
+    username: client.username || '',
+    password: '',
+    country_code: client.country_code || '+91',
+    whatsapp_number: client.whatsapp_number || '',
+    whatsapp_enabled: client.whatsapp_enabled !== false,
+  });
   const [showPw, setShowPw] = useState(false);
 
   const save = async () => {
     if (!form.username.trim()) return toast.error('Username is required');
     const dup = clients.find((c) => c.id !== client.id && c.username.toLowerCase() === form.username.trim().toLowerCase());
     if (dup) return toast.error('Username already used');
-    const patch = { username: form.username.trim().toLowerCase() };
+    // Build E.164 phone: country_code + digits (strip non-digits from the number)
+    const digits = (form.whatsapp_number || '').replace(/\D+/g, '');
+    const cc = (form.country_code || '').trim();
+    let e164 = '';
+    if (digits) {
+      if (!cc.startsWith('+')) return toast.error('Country code must start with + (e.g. +91)');
+      e164 = `${cc}${digits}`;
+    }
+
+    const patch = {
+      username: form.username.trim().toLowerCase(),
+      country_code: cc,
+      whatsapp_number: e164,
+      whatsapp_enabled: !!form.whatsapp_enabled,
+    };
     if (form.password && form.password.trim()) patch.password = form.password;
     try {
       await apiUpdateClient(client.id, patch);
       setForm((f) => ({ ...f, password: '' }));
       refresh && refresh();
-      toast.success('Credentials updated');
+      toast.success('Access settings saved');
     } catch (err) {
       toast.error(err?.response?.data?.detail || 'Update failed');
     }
   };
 
   const copy = () => {
-    const pw = form.password || '••••••••';
+    const pw = form.password || '(current password — hidden)';
     navigator.clipboard?.writeText(`Username: ${client.username}\nPassword: ${pw}`);
     toast.success('Credentials copied');
   };
 
   return (
-    <div className="bg-[#0a1112] border border-[#152223] rounded-xl p-6 max-w-xl">
-      <div className="flex items-center gap-2 mb-4">
-        <KeyRound className="w-4 h-4 text-[#5eead4]" />
-        <h3 className="text-base font-semibold text-[#e6f7f6]">Portal Credentials</h3>
+    <div className="bg-[#0a1112] border border-[#152223] rounded-xl p-6 max-w-2xl space-y-6">
+      <div>
+        <div className="flex items-center gap-2 mb-4">
+          <KeyRound className="w-4 h-4 text-[#5eead4]" />
+          <h3 className="text-base font-semibold text-[#e6f7f6]">Portal Credentials</h3>
+        </div>
+        <p className="text-sm text-[#7c9394] mb-4">
+          The client uses these to sign into their portal. Passwords are hashed and cannot be shown once saved — enter a new one to reset.
+        </p>
+        <div className="grid grid-cols-2 gap-3">
+          <FieldWrap label="Username" full>
+            <input value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value.replace(/\s+/g, '').toLowerCase() }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" />
+          </FieldWrap>
+          <FieldWrap label="Password (leave blank to keep)" full>
+            <div className="relative">
+              <input
+                data-testid="access-password-input"
+                value={form.password}
+                type={showPw ? 'text' : 'password'}
+                placeholder="Enter new password to reset"
+                onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                className="focus-teal w-full px-3 py-2 pr-10 rounded-lg bg-[#070d0e] border border-[#243334] text-sm"
+              />
+              <button
+                type="button"
+                data-testid="access-password-eye"
+                aria-label={showPw ? 'Hide password' : 'Show password'}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setShowPw((v) => !v)}
+                className="absolute inset-y-0 right-0 flex items-center px-2.5 text-[#a8bcbd] hover:text-[#5eead4]"
+              >
+                {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </FieldWrap>
+        </div>
       </div>
-      <p className="text-sm text-[#7c9394] mb-4">The client uses these to sign into their portal. You can change them anytime.</p>
-      <div className="grid grid-cols-2 gap-3">
-        <FieldWrap label="Username" full>
-          <input value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value.replace(/\s+/g, '').toLowerCase() }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" />
-        </FieldWrap>
-        <FieldWrap label="Password (leave blank to keep)" full>
-          <div className="relative">
-            <input value={form.password} type={showPw ? 'text' : 'password'} placeholder="••••••••" onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} className="focus-teal w-full px-3 py-2 pr-9 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" />
-            <button type="button" onClick={() => setShowPw((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#6b8788] hover:text-[#e6f7f6]">
-              {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
+
+      <div className="pt-4 border-t border-[#152223]">
+        <div className="flex items-center gap-2 mb-4">
+          <Phone className="w-4 h-4 text-[#5eead4]" />
+          <h3 className="text-base font-semibold text-[#e6f7f6]">WhatsApp Notifications</h3>
+        </div>
+        <p className="text-sm text-[#7c9394] mb-4">
+          Used to send video ready alerts and invoice notifications. Numbers are stored in E.164 format (e.g. <span className="text-[#a8bcbd] font-mono">+919876543210</span>).
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
+          <div className="sm:col-span-2">
+            <label className="block text-[12px] text-[#a8bcbd] mb-1">Country Code</label>
+            <input
+              value={form.country_code}
+              onChange={(e) => setForm((f) => ({ ...f, country_code: e.target.value.replace(/[^+\d]/g, '') }))}
+              placeholder="+91"
+              className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm font-mono"
+            />
           </div>
-        </FieldWrap>
+          <div className="sm:col-span-4">
+            <label className="block text-[12px] text-[#a8bcbd] mb-1">WhatsApp Number</label>
+            <input
+              data-testid="access-whatsapp-input"
+              value={form.whatsapp_number.replace(/^\+\d+/, '')}
+              onChange={(e) => setForm((f) => ({ ...f, whatsapp_number: e.target.value.replace(/\D+/g, '') }))}
+              placeholder="9876543210"
+              className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm font-mono"
+            />
+          </div>
+        </div>
+        <label className="mt-4 inline-flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={form.whatsapp_enabled}
+            onChange={(e) => setForm((f) => ({ ...f, whatsapp_enabled: e.target.checked }))}
+            className="w-4 h-4 rounded border-[#243334] bg-[#070d0e] accent-[#2dd4bf]"
+          />
+          <span className="text-sm text-[#a8bcbd]">Send WhatsApp notifications to this client</span>
+        </label>
       </div>
-      <div className="mt-5 flex items-center gap-2">
-        <button onClick={save} className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] text-[#062626] text-sm font-semibold"><Save className="w-4 h-4" /> Save</button>
+
+      <div className="flex items-center gap-2 pt-2">
+        <button onClick={save} data-testid="access-save-btn" className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] text-[#062626] text-sm font-semibold"><Save className="w-4 h-4" /> Save</button>
         <button onClick={copy} className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-[#243334] bg-[#0f1819] text-sm text-[#a8bcbd] hover:bg-[#152223]"><Copy className="w-4 h-4" /> Copy</button>
       </div>
     </div>

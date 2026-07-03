@@ -43,6 +43,15 @@ Create a pixel-perfect replica of the EditVault web app (a Video Editing Workflo
 - `activity`: `{who, what, target, note, at}`
 
 ## Changelog
+- **2026-07-03** — Phase 1 of v3.1 enhancement request:
+  - **Object storage migration**: uploads now go through Emergent object storage (self-hosted NAS fallback preserved).
+  - **#1 + #5**: Admin's Expenses tab rebuilt as two-section layout — auto video items + manual additional expenses (Travel / Courier / Voice Over / Stock Footage / Miscellaneous / Other). Generate Bill button removed from Expenses tab (belongs on Billing tab). BillingTab auto-sum now includes manual expenses. Invoice.jsx line items now include manual expenses as extra rows.
+  - **#4 Client Portal**: "Earned" → **Spend**, "Total Earned" → **Total Spend** (client-facing only; admin dashboards unchanged).
+  - **#6 Access tab**: Improved password-eye UX with `mousedown` prevent-default (was working but confusing when password field was blank); added WhatsApp Number + Country Code + Enable-WhatsApp toggle; E.164 storage on save (e.g. `+919876543210`). Backend Client model extended with `whatsapp_number`, `country_code`, `whatsapp_enabled`.
+  - **#7 Notifications**: Full rewrite — unread badge tracks per-notification read state (localStorage), Mark All Read + Clear (UI-only; activity log preserved on backend).
+  - **#13 Status badges**: Added Draft / Sent / Viewed / Unpaid / Work In Progress / Completed for Phase 2 workflow.
+  - **#18 Admin sidebar rename**: "Client Portal" → **Client Page** everywhere in the admin UI (Sidebar, Dashboard button, ClientPortal + ClientPortalDetail pages).
+
 - **2026-07-02 (later)** — Finance flow rework:
   - **Billing eligibility**: A video becomes "earned" the moment its `client_status === 'Approved'` (or `Posted`).
   - **Auto-fill invoice subtotal**: BillingTab now proposes the sum of Approved+Posted video amounts for the month as the invoice subtotal (still editable).

@@ -20,7 +20,7 @@ export default function ClientPortal() {
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[#e6f7f6] flex items-center gap-2">
-            <Monitor className="w-6 h-6 text-[#a8a5ff]" /> Client Portal
+            <Monitor className="w-6 h-6 text-[#a8a5ff]" /> Client Page
           </h1>
           <p className="text-sm text-[#7c9394] mt-1">Preview what each client sees and manage their reviews.</p>
         </div>

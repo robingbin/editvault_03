@@ -379,7 +379,7 @@ function BillableItemsTable({ items, earned, totals }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <MiniStat label="Earned"      value={`₹${earned.toLocaleString()}`}      tone="default" />
+        <MiniStat label="Spend"       value={`₹${earned.toLocaleString()}`}      tone="default" />
         <MiniStat label="Billed"      value={`₹${totals.billed.toLocaleString()}`} />
         <MiniStat label="Paid"        value={`₹${totals.paid.toLocaleString()}`}   tone="green" />
         <MiniStat label="Outstanding" value={`₹${totals.due.toLocaleString()}`}    tone="amber" />
@@ -417,7 +417,7 @@ function BillableItemsTable({ items, earned, totals }) {
               ))}
               {items.length > 0 && (
                 <tr className="bg-[#0d1516]">
-                  <td className="px-4 py-3 font-semibold text-[#5eead4]" colSpan={5}>Total Earned</td>
+                  <td className="px-4 py-3 font-semibold text-[#5eead4]" colSpan={5}>Total Spend</td>
                   <td className="px-4 py-3 text-right font-semibold text-[#5eead4] tabular-nums">₹{items.reduce((a, i) => a + i.amount, 0).toLocaleString()}</td>
                 </tr>
               )}

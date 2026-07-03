@@ -60,7 +60,7 @@ export default function ClientPortalDetail() {
   return (
     <div className="space-y-6 max-w-[1400px]">
       <Link to="/admin/portal" className="inline-flex items-center gap-2 text-sm text-[#a8bcbd] hover:text-[#e6f7f6]">
-        <ArrowLeft className="w-4 h-4" /> Back to Client Portal
+        <ArrowLeft className="w-4 h-4" /> Back to Client Page
       </Link>
 
       <div className="rounded-xl border border-[#2b2a55] bg-gradient-to-br from-[#12122a] to-[#0d0d20] p-6">

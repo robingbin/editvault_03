@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 const adminItems = [
   { to: '/admin',          label: 'Dashboard',        icon: LayoutGrid, end: true },
   { to: '/admin/clients',  label: 'Clients',          icon: Users },
-  { to: '/admin/portal',   label: 'Client Portal',    icon: Monitor },
+  { to: '/admin/portal',   label: 'Client Page',      icon: Monitor },
   { to: '/admin/settings', label: 'Account Settings', icon: Settings },
 ];
 const clientItems = [

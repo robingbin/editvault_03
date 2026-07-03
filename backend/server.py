@@ -226,6 +226,9 @@ class ClientIn(BaseModel):
     monthlyFee: float = 0
     active: bool = True
     logo_url: Optional[str] = ""
+    whatsapp_number: Optional[str] = ""
+    country_code: Optional[str] = "+91"
+    whatsapp_enabled: Optional[bool] = True
 
 
 class ClientPatch(BaseModel):
@@ -239,6 +242,9 @@ class ClientPatch(BaseModel):
     active: Optional[bool] = None
     logo_url: Optional[str] = None
     order: Optional[int] = None
+    whatsapp_number: Optional[str] = None
+    country_code: Optional[str] = None
+    whatsapp_enabled: Optional[bool] = None
 
 
 class VideoIn(BaseModel):
@@ -279,6 +285,7 @@ class ExpenseIn(BaseModel):
     status: Literal["Paid", "Unpaid"] = "Unpaid"
     year: int
     month: int
+    category: Optional[str] = "Miscellaneous"
 
 
 class ExpensePatch(BaseModel):
@@ -289,6 +296,7 @@ class ExpensePatch(BaseModel):
     status: Optional[Literal["Paid", "Unpaid"]] = None
     year: Optional[int] = None
     month: Optional[int] = None
+    category: Optional[str] = None
 
 
 class BillIn(BaseModel):
@@ -491,6 +499,9 @@ async def create_client(body: ClientIn, admin: Dict[str, Any] = Depends(require_
         "monthlyFee": float(body.monthlyFee or 0),
         "active": bool(body.active),
         "logo_url": body.logo_url or "",
+        "whatsapp_number": body.whatsapp_number or "",
+        "country_code": body.country_code or "+91",
+        "whatsapp_enabled": bool(body.whatsapp_enabled) if body.whatsapp_enabled is not None else True,
         "order": order,
         "created_at": now,
         "updated_at": now,
@@ -523,7 +534,7 @@ async def update_client(
     if body.password:
         updates["password_hash"] = _hash_password(body.password)
         pv_bump = True
-    for k in ("phone", "email", "monthlyFee", "active", "logo_url", "order"):
+    for k in ("phone", "email", "monthlyFee", "active", "logo_url", "order", "whatsapp_number", "country_code", "whatsapp_enabled"):
         v = getattr(body, k, None)
         if v is not None:
             updates[k] = v
