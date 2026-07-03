@@ -13,11 +13,12 @@ import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import jwt
+import requests
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, FastAPI, File, Header, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, FastAPI, File, Header, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from motor.motor_asyncio import AsyncIOMotorClient
 from passlib.context import CryptContext
@@ -1008,6 +1009,60 @@ class UploadResponse(BaseModel):
     url: str
 
 
+# ---------------------------------------------------------------------------
+# Object storage (Emergent) — for uploads. Local disk is used only as a cache
+# on self-hosted deployments where EMERGENT_LLM_KEY isn't configured.
+# ---------------------------------------------------------------------------
+STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
+EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY", "").strip()
+STORAGE_ENABLED = bool(EMERGENT_LLM_KEY)
+APP_NAME = "editvault"
+_storage_key: Optional[str] = None
+
+
+def _init_storage() -> Optional[str]:
+    global _storage_key
+    if _storage_key or not STORAGE_ENABLED:
+        return _storage_key
+    try:
+        resp = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_LLM_KEY}, timeout=30)
+        resp.raise_for_status()
+        _storage_key = resp.json().get("storage_key")
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger("editvault").warning("Object storage init failed: %s", exc)
+        _storage_key = None
+    return _storage_key
+
+
+def _storage_put(path: str, data: bytes, content_type: str) -> Dict[str, Any]:
+    key = _init_storage()
+    if not key:
+        raise RuntimeError("Object storage not configured")
+    resp = requests.put(
+        f"{STORAGE_URL}/objects/{path}",
+        headers={"X-Storage-Key": key, "Content-Type": content_type},
+        data=data, timeout=300,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+def _storage_get(path: str) -> Tuple[bytes, str]:
+    key = _init_storage()
+    if not key:
+        raise RuntimeError("Object storage not configured")
+    resp = requests.get(f"{STORAGE_URL}/objects/{path}",
+                        headers={"X-Storage-Key": key}, timeout=120)
+    resp.raise_for_status()
+    return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
+
+
+def _local_persist(dest: Path, data: bytes) -> None:
+    """Self-hosted fallback (e.g. Synology NAS) — writes to a local volume."""
+    dest.write_bytes(data)
+
+
+
 @api.post("/uploads", response_model=UploadResponse)
 async def upload_file(file: UploadFile = File(...), user: Dict[str, Any] = Depends(get_current_user)) -> UploadResponse:
     if not file.filename:
@@ -1016,16 +1071,31 @@ async def upload_file(file: UploadFile = File(...), user: Dict[str, Any] = Depen
     original = os.path.basename(file.filename)
     ext = Path(original).suffix.lower()
     stored_name = f"{file_id}{ext}"
-    dest = UPLOADS_DIR / stored_name
-    size = 0
-    with open(dest, "wb") as out:
-        while True:
-            chunk = await file.read(1024 * 1024)
-            if not chunk:
-                break
-            size += len(chunk)
-            out.write(chunk)
     ct = file.content_type or (mimetypes.guess_type(original)[0] or "application/octet-stream")
+
+    # Read the payload up front (still streamed in 1 MiB chunks).
+    buf = bytearray()
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        buf.extend(chunk)
+    data = bytes(buf)
+    size = len(data)
+
+    storage_path = f"{APP_NAME}/uploads/{stored_name}"
+    saved_remote = False
+    if STORAGE_ENABLED:
+        try:
+            _storage_put(storage_path, data, ct)
+            saved_remote = True
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger("editvault").warning("Emergent storage upload failed: %s", exc)
+
+    if not saved_remote:
+        # Self-hosted deployments (e.g. Synology NAS) — persist to a mounted volume.
+        _local_persist(UPLOADS_DIR / stored_name, data)
+
     return UploadResponse(
         id=file_id, filename=stored_name, original_name=original,
         content_type=ct, size=size, url=f"/api/uploads/{stored_name}",
@@ -1033,15 +1103,24 @@ async def upload_file(file: UploadFile = File(...), user: Dict[str, Any] = Depen
 
 
 @api.get("/uploads/{stored_name}")
-async def get_upload(stored_name: str, download: Optional[str] = None) -> FileResponse:
+async def get_upload(stored_name: str, download: Optional[str] = None):
     safe = os.path.basename(stored_name)
+    headers: Dict[str, str] = {}
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="{download}"'
+
+    # Prefer object storage when available.
+    if STORAGE_ENABLED:
+        try:
+            data, ct = _storage_get(f"{APP_NAME}/uploads/{safe}")
+            return Response(content=data, media_type=ct, headers=headers)
+        except Exception:  # noqa: BLE001 — fall back to local disk
+            pass
+
     path = UPLOADS_DIR / safe
     if not path.exists() or not path.is_file():
         raise HTTPException(404, "File not found")
     ct = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-    headers: Dict[str, str] = {}
-    if download:
-        headers["Content-Disposition"] = f'attachment; filename="{download}"'
     return FileResponse(str(path), media_type=ct, headers=headers)
 
 
