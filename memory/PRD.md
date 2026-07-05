@@ -43,6 +43,16 @@ Create a pixel-perfect replica of the EditVault web app (a Video Editing Workflo
 - `activity`: `{who, what, target, note, at}`
 
 ## Changelog
+- **2026-07-04** — Bug/enhancement bundle (8 items, 40/40 backend + 6/6 UI checks passed via testing agent iter_3):
+  - **#1 Delete Bill button** in admin Billing tab (with confirm dialog, red trash icon, data-testid `bill-delete-{id}`).
+  - **#2 Client deletion cascades** to bills + expenses + videos (backend `delete_client` + local store cleanup).
+  - **#3 Bill delete reflects on dashboard** (money row recomputes automatically via `useStoreVersion` reactivity).
+  - **#4 Dashboard label rename**: "Billed This Month" → **Billed Last Month**, "Paid This Month" → **Paid Last Month** (uses previous month bills; rolls year in Jan).
+  - **#5 Custom video categories persist** via `apiAddCategory` (POST /api/categories, survives reload).
+  - **#6 Auto-refresh (headline fix)**: New `useLiveRefresh` hook — 15s poll + focus/visibility refetch. `refetchLive` now pulls clients + videos + expenses + bills + activity. `useStoreVersion` React hook wired into Dashboard, Clients, ClientDetail, ClientHome so their memos auto-recompute on any store update. Verified cross-context propagation in ~15s admin↔client without manual refresh.
+  - **#7 "Awaiting Client" card removed** from admin dashboard.
+  - **#8 Client logo everywhere**: Clients page cards, ClientDetail header (with fallback initial chip), Dashboard "Pending Work" rows, portal header, invoice (all already had it or now added).
+
 - **2026-07-03 (Phase 2)** — Invoice workflow + Mobile UX:
   - **Invoice statuses** expanded to Draft → **Generated** → **Sent To Client** → **Viewed** → **Paid**. Backend endpoints `POST /api/bills/{id}/send` and `POST /api/bills/{id}/view` added. Client's `/api/bills/{id}/view` is idempotent, forbidden across clients (403), and never regresses status.
   - **Admin Billing tab**: New "Send to Client" / "Resend" button per bill (auto-labels based on `sent_at`).
