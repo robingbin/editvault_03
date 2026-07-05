@@ -4,7 +4,7 @@ import { ArrowLeft, Phone, Mail, IndianRupee, Plus, Play, Pencil, Trash2, Video,
 import StatusBadge from '../components/StatusBadge';
 import MonthYearFilter from '../components/MonthYearFilter';
 import CorrectionNotesDialog from '../components/CorrectionNotesDialog';
-import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo, apiUpdateClient, apiUpsertBill, apiUpdateBill, apiDeleteBill, apiSendBill, apiCreateExpense, apiUpdateExpense, apiDeleteExpense, apiAddCategory, refetchLive, useStoreVersion } from '../lib/store';
+import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo, apiCreateVideo, apiUpdateVideo, apiDeleteVideo, apiUpdateClient, apiUpsertBill, apiUpdateBill, apiDeleteBill, apiSendBill, apiCreateExpense, apiUpdateExpense, apiDeleteExpense, apiAddCategory, apiDeleteCategory, refetchLive, useStoreVersion } from '../lib/store';
 import useLiveRefresh from '../hooks/useLiveRefresh';
 import { uploadFile, absoluteUrl, downloadUrl } from '../lib/api';
 import { toast } from 'sonner';
@@ -148,7 +148,7 @@ function VideosTab({ client, videos, refresh, filter }) {
   return (
     <>
       <div className="flex justify-end -mt-2">
-        <button onClick={() => setAddOpen(true)} className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] text-[#062626] text-sm font-semibold">
+        <button onClick={() => setAddOpen(true)} data-testid="add-item-btn" className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] text-[#062626] text-sm font-semibold">
           <Plus className="w-4 h-4" /> Add
         </button>
       </div>
@@ -268,15 +268,27 @@ function VideosTab({ client, videos, refresh, filter }) {
 function VideoDialog({ open, onOpenChange, client, filter, onSaved, editing }) {
   const [addingCat, setAddingCat] = useState(false);
   const [newCat, setNewCat] = useState('');
-  const [form, setForm] = useState(() => editing || {
-    name: '', category: CATS[0], duration: '00:30', version: 'V1',
+  const buildDefault = React.useCallback(() => (editing || {
+    name: '', category: CATS[0] || 'Long Video', duration: '00:30', version: 'V1',
     editor_status: 'Not Started', client_status: null, amount: 0,
     year: filter.year, month: filter.month || (new Date().getMonth() + 1),
     file_url: null, file_name: null,
-  });
+  }), [editing, filter.month, filter.year]);
+  const [form, setForm] = useState(buildDefault);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
-  React.useEffect(() => { if (editing) setForm(editing); }, [editing]);
+
+  // Reset the form every time the dialog opens (either fresh add or editing a
+  // different item). Without this the previously-entered values leak across
+  // openings — the bug reported by the user.
+  React.useEffect(() => {
+    if (open) {
+      setForm(buildDefault());
+      setAddingCat(false);
+      setNewCat('');
+      setProgress(0);
+    }
+  }, [open, buildDefault]);
 
   const onPickFile = async (e) => {
     const f = e.target.files?.[0];
@@ -293,16 +305,49 @@ function VideoDialog({ open, onOpenChange, client, filter, onSaved, editing }) {
     }
   };
 
-  const save = () => {
+  const save = async () => {
     if (!form.name.trim()) return toast.error('Name required');
-    if (editing) {
-      Object.assign(editing, form);
-    } else {
-      ALL_VIDEOS.push({ id: uid('v'), client_id: client.id, client_locked: false, posted_date: null, due_date: `${MONTH_LABEL[(form.month || 1) - 1]} ${form.year}`, ...form, amount: Number(form.amount) || 0 });
+    try {
+      if (editing) {
+        await apiUpdateVideo(editing.id, {
+          name: form.name.trim(),
+          category: form.category,
+          duration: form.duration,
+          version: form.version,
+          editor_status: form.editor_status,
+          client_status: form.client_status,
+          amount: Number(form.amount) || 0,
+          year: form.year,
+          month: form.month,
+          file_url: form.file_url || null,
+          file_name: form.file_name || null,
+        });
+        toast.success('Updated');
+      } else {
+        await apiCreateVideo({
+          client_id: client.id,
+          name: form.name.trim(),
+          category: form.category,
+          duration: form.duration,
+          version: form.version,
+          editor_status: form.editor_status,
+          client_status: form.client_status,
+          amount: Number(form.amount) || 0,
+          year: form.year,
+          month: form.month,
+          file_url: form.file_url || null,
+          file_name: form.file_name || null,
+          due_date: `${MONTH_LABEL[(form.month || 1) - 1]} ${form.year}`,
+          client_locked: false,
+          posted_date: null,
+        });
+        toast.success('Added');
+      }
+      onSaved && onSaved();
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Save failed');
     }
-    onSaved();
-    onOpenChange(false);
-    toast.success(editing ? 'Updated' : 'Added');
   };
 
   const addCategory = async () => {
@@ -318,6 +363,19 @@ function VideoDialog({ open, onOpenChange, client, filter, onSaved, editing }) {
     }
   };
 
+  const removeCategory = async (name) => {
+    if (!window.confirm(`Delete category "${name}"?`)) return;
+    try {
+      await apiDeleteCategory(name);
+      if (form.category === name) {
+        setForm((f) => ({ ...f, category: CATS[0] || 'Long Video' }));
+      }
+      toast.success('Category removed');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Delete failed');
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="bg-[#0a1112] border border-[#243334] text-[#e6f7f6] max-w-lg">
@@ -327,7 +385,7 @@ function VideoDialog({ open, onOpenChange, client, filter, onSaved, editing }) {
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <FieldWrap label="Name" full>
-            <input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" placeholder="e.g. Diwali Reel 01" />
+            <input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="focus-teal w-full px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" placeholder="e.g. Diwali Reel 01" data-testid="video-name-input" />
           </FieldWrap>
           <FieldWrap label="Category" full>
             {addingCat ? (
@@ -338,10 +396,19 @@ function VideoDialog({ open, onOpenChange, client, filter, onSaved, editing }) {
               </div>
             ) : (
               <div className="flex gap-2">
-                <select value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} className="focus-teal flex-1 px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm">
+                <select value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} className="focus-teal flex-1 px-3 py-2 rounded-lg bg-[#070d0e] border border-[#243334] text-sm" data-testid="video-category-select">
                   {CATS.map((c) => (<option key={c} value={c}>{c}</option>))}
                 </select>
-                <button onClick={() => setAddingCat(true)} className="inline-flex items-center gap-1 px-3 rounded-lg border border-[#243334] text-sm text-[#5eead4] hover:bg-[#0f2020]"><Plus className="w-3.5 h-3.5" /> Custom</button>
+                <button
+                  onClick={() => form.category && removeCategory(form.category)}
+                  disabled={!form.category || CATS.length <= 1}
+                  title="Delete selected category"
+                  data-testid="video-category-delete"
+                  className="inline-flex items-center gap-1 px-3 rounded-lg border border-[#5b1e1e] bg-[#2a1414] text-[#f87171] hover:bg-[#3a1818] disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+                <button onClick={() => setAddingCat(true)} data-testid="video-category-add" className="inline-flex items-center gap-1 px-3 rounded-lg border border-[#243334] text-sm text-[#5eead4] hover:bg-[#0f2020]"><Plus className="w-3.5 h-3.5" /> Custom</button>
               </div>
             )}
           </FieldWrap>
@@ -380,7 +447,7 @@ function VideoDialog({ open, onOpenChange, client, filter, onSaved, editing }) {
         </div>
         <DialogFooter>
           <button onClick={() => onOpenChange(false)} className="px-3.5 py-2 rounded-lg border border-[#243334] bg-[#0f1819] text-sm text-[#a8bcbd] hover:bg-[#152223]">Cancel</button>
-          <button onClick={save} className="px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] text-[#062626] text-sm font-semibold">Save</button>
+          <button onClick={save} data-testid="video-save-btn" className="px-3.5 py-2 rounded-lg bg-[#2dd4bf] hover:bg-[#26c1ad] text-[#062626] text-sm font-semibold">Save</button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

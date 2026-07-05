@@ -360,6 +360,13 @@ export async function apiAddCategory(name) {
   return categories;
 }
 
+export async function apiDeleteCategory(name) {
+  const res = await http.delete(`/categories/${encodeURIComponent(name)}`);
+  replaceArr(categories, res.data || categories);
+  bumpVersion();
+  return categories;
+}
+
 export async function apiClearAllData() {
   const res = await http.post('/maintenance/clear_all', { confirm: 'CLEAR ALL DATA' });
   replaceArr(clients, []); replaceArr(videos, []); replaceArr(expenses, []);

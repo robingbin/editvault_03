@@ -1024,6 +1024,21 @@ async def add_category(body: CategoryIn, admin: Dict[str, Any] = Depends(require
     return values
 
 
+@api.delete("/categories/{name}")
+async def delete_category(name: str, admin: Dict[str, Any] = Depends(require_admin)) -> List[str]:
+    """Removes a category. Refuses to delete the last remaining category so the
+    Add Item dialog always has at least one option in the dropdown."""
+    doc = await db.meta.find_one({"key": "categories"})
+    values: List[str] = list((doc or {}).get("values") or DEFAULT_CATEGORIES)
+    if name not in values:
+        raise HTTPException(404, "Category not found")
+    if len(values) <= 1:
+        raise HTTPException(400, "At least one category is required")
+    values.remove(name)
+    await db.meta.update_one({"key": "categories"}, {"$set": {"values": values}}, upsert=True)
+    return values
+
+
 # ---------------------------------------------------------------------------
 # Activity log
 # ---------------------------------------------------------------------------

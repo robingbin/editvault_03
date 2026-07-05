@@ -1,0 +1,35 @@
+{
+  "summary": "Iteration 4 verified both bug fixes: (1) Add Item dialog closes after save and re-opens with fully reset defaults (Name empty, Amount 0, Category=first option Long Video); (2) Admin can add AND delete video categories via the same Category row (+ Custom / red trash). Backend DELETE /api/categories/{name} works for normal names, returns 404 for non-existent, 400 when only one category remains. Persistence after browser reload confirmed. Discovered one edge-case backend bug: DELETE /api/categories/{name} 404s for names containing '/' (default seeds 'Short Video / Reel' and 'Trailer / Teaser'), because FastAPI path param does not match encoded slashes.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "DELETE /api/categories/{name}", "issue": "Fails with 404 when the category name contains a forward slash (e.g. default seeds 'Short Video / Reel', 'Trailer / Teaser'). Even URL-encoded %2F is not matched by FastAPI/ingress. Admin cannot delete these defaults from UI. Recommend switching to POST /api/categories/delete with JSON body, or encode name in a query param."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration4_categories.py",
+    "/app/test_reports/pytest/iteration_4_results.xml"
+  ],
+  "action_items": [
+    "Optional: Make DELETE /api/categories work for names containing '/'. Two options: (a) rename default seeds without slashes; (b) change endpoint to POST /api/categories/delete {name: ...} or pass name as query parameter. Frontend removeCategory() must match."
+  ],
+  "critical_code_review_comments": [
+    "server.py DELETE /api/categories/{name}: path-param names with '/' will 404. Prefer a body/query-param design.",
+    "ClientDetail.jsx VideoDialog reset-on-open via useEffect on `open` is correct and idempotent; save() now uses apiCreateVideo/apiUpdateVideo instead of local mutation — verified persistence works after reload."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration4_categories.py (new)"
+  ],
+  "success_rate": {"backend": "83% (5/6 tests pass; 1 uncovers edge-case slash bug)", "frontend": "100% (all requested flows pass)"},
+  "test_credentials": "admin/admin123 (used existing seed client 'test'; no orphan videos left)",
+  "seed_data_creation": "Custom category 'Custom_Del_Test_it4' created and immediately deleted during frontend test. Video 'Reset Bug Video 1' created, verified persistence, then deleted at teardown. No residual data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Both requested bug fixes are verified working end-to-end. Only outstanding backend edge-case: DELETE /api/categories/{name} 404s when name contains '/'. Test file /app/backend/tests/test_iteration4_categories.py is the regression suite for the categories delete API.",
+  "rca of the issue": "N/A - both target bugs already fixed. Edge case: FastAPI treats '/' inside path parameter as segment boundary; encoded %2F is either normalized by ingress or rejected by Starlette route matcher, so names like 'Short Video / Reel' can't be reached."
+}
