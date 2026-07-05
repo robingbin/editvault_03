@@ -1024,10 +1024,11 @@ async def add_category(body: CategoryIn, admin: Dict[str, Any] = Depends(require
     return values
 
 
-@api.delete("/categories/{name}")
+@api.delete("/categories")
 async def delete_category(name: str, admin: Dict[str, Any] = Depends(require_admin)) -> List[str]:
-    """Removes a category. Refuses to delete the last remaining category so the
-    Add Item dialog always has at least one option in the dropdown."""
+    """Removes a category. Uses a query parameter (?name=...) so category names
+    containing '/' (e.g. 'Short Video / Reel') still work through the FastAPI
+    route matcher. Refuses to delete the last remaining category."""
     doc = await db.meta.find_one({"key": "categories"})
     values: List[str] = list((doc or {}).get("values") or DEFAULT_CATEGORIES)
     if name not in values:

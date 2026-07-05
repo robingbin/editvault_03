@@ -361,7 +361,7 @@ export async function apiAddCategory(name) {
 }
 
 export async function apiDeleteCategory(name) {
-  const res = await http.delete(`/categories/${encodeURIComponent(name)}`);
+  const res = await http.delete('/categories', { params: { name } });
   replaceArr(categories, res.data || categories);
   bumpVersion();
   return categories;

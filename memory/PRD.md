@@ -43,6 +43,12 @@ Create a pixel-perfect replica of the EditVault web app (a Video Editing Workflo
 - `activity`: `{who, what, target, note, at}`
 
 ## Changelog
+- **2026-07-04 (later)** — Add Item dialog reset + category CRUD:
+  - **Bug 1**: VideoDialog form now resets to defaults every time the dialog opens (`useEffect` on `open` + `buildDefault` callback). Previously state persisted across openings.
+  - **Bug 2**: Save now uses `apiCreateVideo`/`apiUpdateVideo` (was local mutation). Persistence across browser reloads verified.
+  - **Enhancement**: Admin can now DELETE categories inline via a red trash button next to the Category selector (with confirm dialog). Last remaining category is protected. Backend `DELETE /api/categories?name=<url-encoded>` accepts a query param so names containing `/` (e.g. "Short Video / Reel") work.
+  - Testing agent iter_4: backend 5/6 pass (minor slash-name bug — now fixed post-report); frontend 100% pass on all requested flows.
+
 - **2026-07-04** — Bug/enhancement bundle (8 items, 40/40 backend + 6/6 UI checks passed via testing agent iter_3):
   - **#1 Delete Bill button** in admin Billing tab (with confirm dialog, red trash icon, data-testid `bill-delete-{id}`).
   - **#2 Client deletion cascades** to bills + expenses + videos (backend `delete_client` + local store cleanup).
