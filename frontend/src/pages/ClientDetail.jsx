@@ -4,7 +4,8 @@ import { ArrowLeft, Phone, Mail, IndianRupee, Plus, Play, Pencil, Trash2, Video,
 import StatusBadge from '../components/StatusBadge';
 import MonthYearFilter from '../components/MonthYearFilter';
 import CorrectionNotesDialog from '../components/CorrectionNotesDialog';
-import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo, apiUpdateClient, apiUpsertBill, apiUpdateBill, apiDeleteBill, apiSendBill, apiCreateExpense, apiUpdateExpense, apiDeleteExpense } from '../lib/store';
+import { clients, getClientById, getVideosByClient, getExpensesByClient, getBillsByClient, videos as ALL_VIDEOS, expenses as ALL_EXP, bills as ALL_BILLS, categories as CATS, MONTH_LABEL, persist, uid, nextInvoiceNo, apiUpdateClient, apiUpsertBill, apiUpdateBill, apiDeleteBill, apiSendBill, apiCreateExpense, apiUpdateExpense, apiDeleteExpense, apiAddCategory, refetchLive, useStoreVersion } from '../lib/store';
+import useLiveRefresh from '../hooks/useLiveRefresh';
 import { uploadFile, absoluteUrl, downloadUrl } from '../lib/api';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/dialog';
@@ -23,11 +24,13 @@ export default function ClientDetail() {
   const [tab, setTab] = useState('videos');
   const [filter, setFilter] = useState(() => { const d = new Date(); return { month: d.getMonth() + 1, year: d.getFullYear() }; });
   const [tick, setTick] = useState(0);
+  const storeV = useStoreVersion();
+  useLiveRefresh(15000);
 
   const inMonth = React.useCallback((y, m) => (filter.month === 0 ? y === filter.year : y === filter.year && m === filter.month), [filter]);
-  const vList  = useMemo(() => client ? getVideosByClient(client.id).filter((v) => inMonth(v.year, v.month)) : [],   [client, filter, tick, inMonth]);
-  const eList  = useMemo(() => client ? getExpensesByClient(client.id).filter((e) => inMonth(e.year, e.month)) : [], [client, filter, tick, inMonth]);
-  const bList  = useMemo(() => client ? getBillsByClient(client.id).filter((b) => inMonth(b.year, b.month)) : [],    [client, filter, tick, inMonth]);
+  const vList  = useMemo(() => client ? getVideosByClient(client.id).filter((v) => inMonth(v.year, v.month)) : [],   [client, filter, tick, inMonth, storeV]);
+  const eList  = useMemo(() => client ? getExpensesByClient(client.id).filter((e) => inMonth(e.year, e.month)) : [], [client, filter, tick, inMonth, storeV]);
+  const bList  = useMemo(() => client ? getBillsByClient(client.id).filter((b) => inMonth(b.year, b.month)) : [],    [client, filter, tick, inMonth, storeV]);
 
   const totals = useMemo(() => {
     // Earned = sum of Approved+Posted video amounts for the month (billable work done)
@@ -56,7 +59,13 @@ export default function ClientDetail() {
       <div className="relative rounded-xl border border-[#152223] bg-[#0a1112] p-6 overflow-hidden">
         <div className="absolute inset-0 pointer-events-none opacity-40 bg-[radial-gradient(circle_at_top_left,rgba(45,212,191,0.08),transparent_50%)]" />
         <div className="relative flex flex-col md:flex-row md:items-center gap-6">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#0f3a37] to-[#0d2a28] border border-[#1e3a3b] flex items-center justify-center text-2xl text-[#5eead4] font-semibold">{client.name.slice(0,1)}</div>
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#0f3a37] to-[#0d2a28] border border-[#1e3a3b] flex items-center justify-center overflow-hidden">
+            {client.logo_url ? (
+              <img src={client.logo_url} alt={client.name} className="w-full h-full object-contain p-1.5" />
+            ) : (
+              <span className="text-2xl text-[#5eead4] font-semibold">{client.name.slice(0,1)}</span>
+            )}
+          </div>
           <div className="flex-1 min-w-0">
             <h1 className="text-2xl font-semibold tracking-tight text-[#e6f7f6]">{client.name}</h1>
             <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-[#a8bcbd]">
@@ -296,13 +305,17 @@ function VideoDialog({ open, onOpenChange, client, filter, onSaved, editing }) {
     toast.success(editing ? 'Updated' : 'Added');
   };
 
-  const addCategory = () => {
+  const addCategory = async () => {
     const c = newCat.trim();
     if (!c) return;
-    if (!CATS.includes(c)) CATS.push(c);
-    setForm((f) => ({ ...f, category: c }));
-    setNewCat(''); setAddingCat(false);
-    persist();
+    try {
+      await apiAddCategory(c);
+      setForm((f) => ({ ...f, category: c }));
+      setNewCat(''); setAddingCat(false);
+      toast.success('Category saved');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Save failed');
+    }
   };
 
   return (
@@ -654,6 +667,17 @@ function BillingTab({ client, videos, expenses, bills, refresh, filter }) {
       toast.error(err?.response?.data?.detail || 'Send failed');
     }
   };
+
+  const deleteBill = async (b) => {
+    if (!window.confirm(`Delete invoice ${b.invoice_no || b.id}? This cannot be undone.`)) return;
+    try {
+      await apiDeleteBill(b.id);
+      refresh && refresh();
+      toast.success('Bill deleted');
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || 'Delete failed');
+    }
+  };
   const openInvoice = (b) => navigate(`/invoice/${b.id}`);
 
   return (
@@ -704,6 +728,14 @@ function BillingTab({ client, videos, expenses, bills, refresh, filter }) {
                       )}
                       <button onClick={() => markPaid(b)} className={`inline-flex items-center gap-1 text-xs px-2 py-1 rounded border ${b.status === 'Paid' ? 'border-[#5c4711] bg-[#241d0f] text-[#fbbf24]' : 'border-[#1e5a3d] bg-[#0e2a1e] text-[#4ade80]'} hover:opacity-90`} data-testid={`bill-mark-paid-${b.id}`}>
                         <Check className="w-3 h-3" /> {b.status === 'Paid' ? 'Mark Unpaid' : 'Mark Paid'}
+                      </button>
+                      <button
+                        onClick={() => deleteBill(b)}
+                        className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded border border-[#5b1e1e] bg-[#2a1414] text-[#f87171] hover:bg-[#3a1818]"
+                        data-testid={`bill-delete-${b.id}`}
+                        title="Delete bill"
+                      >
+                        <Trash2 className="w-3 h-3" />
                       </button>
                     </div>
                   </td>

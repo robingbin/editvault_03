@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, Plus, Phone, Mail, ArrowRight, Users, KeyRound, Eye, EyeOff, Pencil, Trash2, ArrowUp, ArrowDown, GripVertical } from 'lucide-react';
-import { clients as ALL, videos, bills, persist, uid, apiCreateClient, apiUpdateClient, apiDeleteClient, apiMoveClient } from '../lib/store';
+import { clients as ALL, videos, bills, persist, uid, apiCreateClient, apiUpdateClient, apiDeleteClient, apiMoveClient, useStoreVersion } from '../lib/store';
+import useLiveRefresh from '../hooks/useLiveRefresh';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../components/ui/alert-dialog';
 import { toast } from 'sonner';
@@ -30,16 +31,17 @@ export default function Clients() {
   const [q, setQ] = useState('');
   const [tick, setTick] = useState(0);
   const [reorderMode, setReorderMode] = useState(false);
+  const storeV = useStoreVersion();
+  useLiveRefresh(15000);
 
   const [dialog, setDialog] = useState({ open: false, mode: 'new', clientId: null });
   const [deleting, setDeleting] = useState(null);
 
   const refresh = () => { persist(); setTick((n) => n + 1); };
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const filtered = useMemo(
     () => ALL.filter((c) => (c.name + c.username).toLowerCase().includes(q.toLowerCase())),
-    [q, tick]
+    [q, tick, storeV]
   );
 
   const move = async (id, dir) => {

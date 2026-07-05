@@ -116,14 +116,21 @@ export async function initStore(profile) {
 // so the Client Portal (and admin dashboards) stay in sync with server state.
 export async function refetchLive() {
   try {
-    const [vs, es, bs] = await Promise.all([
+    const [cs, vs, es, bs, act] = await Promise.all([
+      http.get('/clients').then((r) => r.data).catch(() => null),
       http.get('/videos').then((r) => r.data),
       http.get('/expenses').then((r) => r.data),
       http.get('/bills').then((r) => r.data),
+      http.get('/activity?limit=30').then((r) => r.data).catch(() => null),
     ]);
+    if (cs) {
+      replaceArr(clients, cs);
+      known.clients = new Set(clients.map((x) => x.id));
+    }
     replaceArr(videos, vs || []);
     replaceArr(expenses, es || []);
     replaceArr(bills, bs || []);
+    if (act) replaceArr(activityLog, act);
     known.videos   = new Set(videos.map((x) => x.id));
     known.expenses = new Set(expenses.map((x) => x.id));
     known.bills    = new Set(bills.map((x) => x.id));
@@ -193,6 +200,8 @@ export async function apiDeleteClient(id) {
   const i = clients.findIndex((c) => c.id === id);
   if (i >= 0) clients.splice(i, 1);
   for (let k = videos.length - 1; k >= 0; k--) if (videos[k].client_id === id) videos.splice(k, 1);
+  for (let k = expenses.length - 1; k >= 0; k--) if (expenses[k].client_id === id) expenses.splice(k, 1);
+  for (let k = bills.length - 1; k >= 0; k--) if (bills[k].client_id === id) bills.splice(k, 1);
   known.clients.delete(id);
   bumpVersion();
 }

@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, ListChecks, Clock3, Users2, IndianRupee } from 'lucide-react';
+import { ArrowRight, ListChecks, Users2, IndianRupee } from 'lucide-react';
 import StatusBadge from '../components/StatusBadge';
-import { clients, videos as ALL_VIDEOS, bills as ALL_BILLS, MONTH_LABEL, getClientById } from '../lib/store';
+import useLiveRefresh from '../hooks/useLiveRefresh';
+import { clients, videos as ALL_VIDEOS, bills as ALL_BILLS, MONTH_LABEL, getClientById, useStoreVersion } from '../lib/store';
 
 function StatCard({ label, value, icon: Icon, tone = 'teal' }) {
   const tones = {
@@ -53,16 +54,30 @@ function VideoTable({ title, subtitle, videos, tone = 'default' }) {
           <tbody className="divide-y divide-[#152223]">
             {videos.length === 0 ? (
               <tr><td colSpan={6} className="px-5 py-8 text-center text-[#6b8788] text-sm">Nothing here.</td></tr>
-            ) : videos.map((v) => (
-              <tr key={v.id} className="ev-row">
-                <td className="px-5 py-3 text-[#e6f7f6]">{getClientById(v.client_id)?.name}</td>
-                <td className="px-5 py-3 text-[#a8bcbd]">{v.name}</td>
-                <td className="px-5 py-3 text-[#7c9394]">{v.due_date}</td>
-                <td className="px-5 py-3"><StatusBadge status={v.editor_status} /></td>
-                <td className="px-5 py-3"><StatusBadge status={v.client_status} /></td>
-                <td className="px-5 py-3 text-[#a8bcbd]">{v.type}</td>
-              </tr>
-            ))}
+            ) : videos.map((v) => {
+              const cli = getClientById(v.client_id);
+              return (
+                <tr key={v.id} className="ev-row">
+                  <td className="px-5 py-3 text-[#e6f7f6]">
+                    <div className="flex items-center gap-2">
+                      <div className="w-6 h-6 rounded-md bg-[#0f1f20] border border-[#243334] flex items-center justify-center overflow-hidden shrink-0">
+                        {cli?.logo_url ? (
+                          <img src={cli.logo_url} alt="" className="w-full h-full object-contain p-0.5" />
+                        ) : (
+                          <span className="text-[10px] text-[#5eead4]">{cli?.name?.slice(0, 1)}</span>
+                        )}
+                      </div>
+                      <span>{cli?.name}</span>
+                    </div>
+                  </td>
+                  <td className="px-5 py-3 text-[#a8bcbd]">{v.name}</td>
+                  <td className="px-5 py-3 text-[#7c9394]">{v.due_date}</td>
+                  <td className="px-5 py-3"><StatusBadge status={v.editor_status} /></td>
+                  <td className="px-5 py-3"><StatusBadge status={v.client_status} /></td>
+                  <td className="px-5 py-3 text-[#a8bcbd]">{v.type}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -72,25 +87,38 @@ function VideoTable({ title, subtitle, videos, tone = 'default' }) {
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  useLiveRefresh(15000);
+  const storeV = useStoreVersion();
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth() + 1;
 
-  const monthVideos = useMemo(() => ALL_VIDEOS.filter((v) => v.year === year && v.month === month), [year, month]);
+  const monthVideos = useMemo(() => ALL_VIDEOS.filter((v) => v.year === year && v.month === month), [year, month, storeV]);
   const pending = useMemo(() => monthVideos.filter((v) => ['Not Started', 'In Progress'].includes(v.editor_status)), [monthVideos]);
   const corrections = useMemo(() => monthVideos.filter((v) => v.client_status === 'Correction'), [monthVideos]);
   const rejected = useMemo(() => monthVideos.filter((v) => v.client_status === 'Rejected'), [monthVideos]);
-  const monthPayments = useMemo(() => ALL_BILLS.filter((p) => p.year === year && p.month === month), [year, month]);
+  const monthPayments = useMemo(() => ALL_BILLS.filter((p) => p.year === year && p.month === month), [year, month, storeV]);
 
-  const awaiting = monthVideos.filter((v) => v.editor_status === 'Sent To Client' && !['Approved','Correction','Rejected','Posted'].includes(v.client_status)).length;
+  // Previous month (rolls year over on January)
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const prevYear  = month === 1 ? year - 1 : year;
+  const lastMonthPayments = useMemo(
+    () => ALL_BILLS.filter((p) => p.year === prevYear && p.month === prevMonth),
+    [prevYear, prevMonth, storeV]
+  );
+
   const activeClientsCount = clients.filter((c) => c.active).length;
 
   // ── Money ─────────────────────────────────────────────────────────────
-  // Earned this month = sum of Approved (or Posted) video amounts for the month.
   const earnedThisMonth = monthVideos
     .filter((v) => ['Approved', 'Posted'].includes(v.client_status))
     .reduce((a, v) => a + Number(v.amount || 0), 0);
 
+  // Billed & Paid — reported for the PREVIOUS month (business-cycle view).
+  const billedLastMonth = lastMonthPayments.reduce((a, p) => a + Number(p.total_amount || 0), 0);
+  const paidLastMonth   = lastMonthPayments.filter((p) => p.status === 'Paid').reduce((a, p) => a + Number(p.total_amount || 0), 0);
+
+  // Current-month bills totals are still needed for the summary table below.
   const totalBilling = monthPayments.reduce((a, p) => a + Number(p.total_amount || 0), 0);
   const received     = monthPayments.filter((p) => p.status === 'Paid').reduce((a, p) => a + Number(p.total_amount || 0), 0);
   const pendingTotal = totalBilling - received;
@@ -124,17 +152,16 @@ export default function Dashboard() {
       </div>
 
       {/* Workflow stat row */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 gap-4">
         <StatCard label="Pending Work"       value={pending.length}       icon={ListChecks} tone="teal" />
-        <StatCard label="Awaiting Client"    value={awaiting}             icon={Clock3}     tone="amber" />
         <StatCard label="Active Clients"     value={activeClientsCount}   icon={Users2}     tone="purple" />
       </div>
 
       {/* Money stat row — Earned / Billed / Paid / YTD */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard label="Earned This Month"   value={`₹${earnedThisMonth.toLocaleString()}`} icon={IndianRupee}   tone="teal" />
-        <StatCard label="Billed This Month"   value={`₹${totalBilling.toLocaleString()}`}    icon={IndianRupee}   tone="purple" />
-        <StatCard label="Paid This Month"     value={`₹${received.toLocaleString()}`}        icon={IndianRupee}   tone="green" />
+        <StatCard label="Billed Last Month"   value={`₹${billedLastMonth.toLocaleString()}`} icon={IndianRupee}   tone="purple" />
+        <StatCard label="Paid Last Month"     value={`₹${paidLastMonth.toLocaleString()}`}   icon={IndianRupee}   tone="green" />
         <StatCard label="Revenue YTD"         value={`₹${ytdRevenue.toLocaleString()}`}      icon={IndianRupee}   tone="amber" />
       </div>
 

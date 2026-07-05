@@ -1,0 +1,33 @@
+{
+  "summary": "Phase-3 bug/enhancement bundle verified end-to-end. Backend: all 40 pytest cases pass (3 new phase-3 + 13 phase-2 + 24 core regression) via `REACT_APP_BACKEND_URL=... python -m pytest backend/tests/test_phase3_bugfix.py backend/tests/test_phase2_bills.py backend/tests/backend_test.py -v -o addopts=''`. Frontend: Dashboard shows exactly the 2 workflow cards (Pending Work + Active Clients — 'Awaiting Client' is GONE) and the 4 relabeled money cards (Earned This Month / Billed Last Month / Paid Last Month / Revenue YTD). Bill delete: red trash icon with data-testid='bill-delete-{id}' present on Billing tab, confirm dialog accepted, bill removed from table + toast 'Bill deleted' + client billed stat updated. Custom category API POST /api/categories persists across reloads (verified via API + observed prior 'creative'/'TEST_Cat_*' custom entries in dropdown after reload). Auto-refresh (headline bug): VERIFIED IN BOTH DIRECTIONS — admin ClientDetail picked up a new video POSTed via API within ~15s (poll fired at t+15s, row count 3→4, new name in DOM); client portal /portal picked up an admin-created video within ~15s (poll fired at t+15s, tag visible in DOM) — NO manual refresh in either case. Poll interval measured at ~15s as specified.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_phase3_bugfix.py",
+    "/app/backend/tests/test_phase2_bills.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iteration_3_results.xml"
+  ],
+  "action_items": [
+    "None blocking. Minor DX polish (optional): test_phase3_bugfix.py hard-fails with 'Invalid URL /api/login' when REACT_APP_BACKEND_URL isn't in the shell env because pytest.ini doesn't propagate frontend/.env. Consider loading frontend/.env in a conftest fixture so `pytest` works without the caller exporting the var (test_phase2_bills.py and backend_test.py already handle this)."
+  ],
+  "critical_code_review_comments": [
+    "server.py has grown to >1200 lines — still worth splitting into routers/modules (auth, clients, bills, videos, activity, categories, uploads). Not blocking.",
+    "useLiveRefresh polls the ENTIRE refetchLive payload (clients+videos+expenses+bills+activity) every 15s per mounted page. On heavy accounts this is O(N) per tab — fine for MVP, but consider a lightweight `/api/changes?since=<ts>` or SSE endpoint later.",
+    "PUT /api/bills still allows arbitrary backward status transitions (Paid → Draft). Confirm this is intended per spec.",
+    "GET /api/activity client scoping still keys on client.name (string). Two clients with the same display name would leak activity. Consider client_id-based filtering.",
+    "In ClientDetail's Add Item modal, the 'Custom' category flow adds the category via POST /api/categories but does not auto-select the newly-added category in the current dropdown state — user has to open the dropdown again. Minor UX tweak."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (40/40)", "frontend": "100% of the 6 review-request UI checks (Dashboard labels, Awaiting-Client removed, bill delete, custom category persistence, auto-refresh admin→client, auto-refresh client→admin, logo fallback)"},
+  "test_credentials": "Admin: admin/admin123. Test client c_d384407f04 / retest_i3_1783232676 / pw1234 created and cleaned up after the run.",
+  "seed_data_creation": "Created client 'Retest_i3' (retest_i3_*), 1 bill EV-1024 (deleted via UI to prove delete-bill flow), several videos (LiveAdd_*, LiveClient_*) used to prove cross-context auto-refresh. Category 'Retest_i3_Cat_1783232764' added via POST /api/categories. All test data removed at teardown — client + cascaded bills/videos/expenses deleted via DELETE /api/clients/c_d384407f04 (verified 200).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend pytest command MUST export REACT_APP_BACKEND_URL first (test_phase3_bugfix.py reads it as a hard requirement) — use: `cd /app && REACT_APP_BACKEND_URL=https://edit-vault-9.preview.emergentagent.com python -m pytest backend/tests/test_phase3_bugfix.py backend/tests/test_phase2_bills.py backend/tests/backend_test.py -v -o addopts=''`. Auto-refresh verified with in-DOM assertions and network request tracing (measured GET /api/videos polling at ~15s intervals). Bill create API requires year:int + month:int (NOT month:'YYYY-MM' string) — the phase3 pytest already uses the correct format. Video create API expects field 'name' (not 'title'). Login form uses `input[placeholder=\"your username\"]` — no data-testid on login inputs (nice-to-add for stability).",
+  "rca of the issue": "N/A — no functional bugs. All 8 review items pass:\n1) Admin bill delete button: PRESENT (data-testid=bill-delete-<id>), confirm dialog, cascade fine.\n2) Client-delete cascade: pytest TestClientCascadeDelete PASS — videos/expenses/bills all wiped.\n3) Bill delete reflects on dashboard: 'Billed' stat dropped 1→0 on client card after delete.\n4) Dashboard label rename ('Billed Last Month' / 'Paid Last Month'): confirmed via DOM.\n5) Custom category API-persist: pytest TestCategoryPersist PASS + GET /api/categories contains newly-POSTed name post-reload.\n6) Auto-refresh 15s poll: measured in both directions; new items appeared without manual reload.\n7) 'Awaiting Client' card: NOT present in Dashboard DOM.\n8) Client logo: falls back to first-letter chip when logo_url absent (verified 'R' chip in both admin ClientDetail header and client portal header). No client with a logo was on file, but code path/fallback works."
+}

@@ -560,6 +560,8 @@ async def delete_client(client_id: str, admin: Dict[str, Any] = Depends(require_
         raise HTTPException(404, "Client not found")
     await db.clients.delete_one({"id": client_id})
     await db.videos.delete_many({"client_id": client_id})
+    await db.expenses.delete_many({"client_id": client_id})
+    await db.bills.delete_many({"client_id": client_id})
     await _log_activity("Admin", "Deleted client", doc.get("name", client_id), "")
     return {"ok": "true"}
 
